@@ -11,7 +11,7 @@ export function downloadHref(editionId: string, runId: string, name: string): st
   return `/editions/${encodeURIComponent(editionId)}/runs/${encodeURIComponent(runId)}/files/${encodeURIComponent(name)}`;
 }
 
-function formatSize(bytes: number): string {
+export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;

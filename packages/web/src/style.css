@@ -387,3 +387,19 @@ textarea {
   padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
+
+.build-now {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+pre.log {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.85rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

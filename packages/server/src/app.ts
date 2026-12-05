@@ -1,3 +1,5 @@
+import { Pipeline } from "./core/pipeline.ts";
+import type { Resolver } from "./plugins/netguard.ts";
 import { type Auth, isPublicAuthRoute } from "./auth/auth.ts";
 import type { Db } from "./db/db.ts";
 import { HttpError, json, text } from "./http/body.ts";
@@ -20,11 +22,14 @@ export interface AppDeps {
   secrets: SecretStore;
   /** Where the database and stored EPUBs live. */
   dataDir: string;
+  /** For tests: resolve plugin hosts without DNS. */
+  resolver?: Resolver;
 }
 
 export interface App {
   fetch: (req: Request, info?: RequestInfo) => Promise<Response>;
   router: Router;
+  pipeline: Pipeline;
 }
 
 /** True when the database answers a trivial query. */
@@ -52,7 +57,9 @@ export function createApp(deps: AppDeps): App {
     return deps.auth.handler(req);
   }
 
-  registerPages(router, { ...deps, limiter: new RateLimiter(), repo: new Repo(deps.db) });
+  const repo = new Repo(deps.db);
+  const pipeline = new Pipeline({ ...deps, repo });
+  registerPages(router, { ...deps, limiter: new RateLimiter(), repo, pipeline });
 
   async function handle(req: Request, info: RequestInfo): Promise<Response> {
     const url = new URL(req.url);
@@ -77,6 +84,7 @@ export function createApp(deps: AppDeps): App {
 
   return {
     router,
+    pipeline,
     fetch: async (req, info = { ip: "unknown" }) => {
       const started = performance.now();
       const res = await handle(req, info);

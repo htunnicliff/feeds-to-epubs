@@ -16,6 +16,7 @@ import {
   schemaFields,
 } from "./forms.ts";
 import { downloadsSection } from "./downloads.ts";
+import { buildNowForm } from "./runs.ts";
 import { html, type SafeHtml } from "./html.ts";
 import { renderPage } from "./layout.ts";
 import { SECRET_MAX } from "./sources.ts";
@@ -416,7 +417,11 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
     return editionForm(session, plugin, {
       action: `/editions/${edition.id}`,
       edition,
-      extra: await downloadsSection(deps, session.user.id, edition.id),
+      extra: html`${buildNowForm(
+        edition.id,
+        repo.listRuns(session.user.id, edition.id, 1)[0]?.status === "running",
+      )}
+      ${await downloadsSection(deps, session.user.id, edition.id)}`,
     });
   });
 

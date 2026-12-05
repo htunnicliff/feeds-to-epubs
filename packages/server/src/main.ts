@@ -73,7 +73,10 @@ function shutdown(signal: string): void {
     process.exit(1);
   }, 10_000);
   force.unref();
-  server.close(() => {
+  // Abort runs in progress; their items stay unsent and go out next time.
+  app.pipeline.abortAll();
+  server.close(async () => {
+    await app.pipeline.whenIdle();
     db.close();
     log.info("stopped");
     process.exit(0);

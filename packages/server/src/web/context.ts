@@ -1,3 +1,4 @@
+import type { Pipeline } from "../core/pipeline.ts";
 import type { Auth } from "../auth/auth.ts";
 import type { Db } from "../db/db.ts";
 import type { Repo } from "../core/repo.ts";
@@ -16,6 +17,7 @@ export interface PagesDeps {
   repo: Repo;
   secrets: SecretStore;
   dataDir: string;
+  pipeline: Pipeline;
 }
 
 export async function currentSession(auth: Auth, req: Request) {

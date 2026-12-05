@@ -1,0 +1,315 @@
+import type { Db } from "../db/db.ts";
+import type { Logger } from "../log.ts";
+import { createCtx, itemHosts } from "../plugins/ctx.ts";
+import type { Resolver } from "../plugins/netguard.ts";
+import type { Registry } from "../plugins/registry.ts";
+import type { SecretStore } from "../plugins/secrets.ts";
+import { type Item, PermanentError, RetryableError, type SourcePlugin } from "../plugins/types.ts";
+import { buildEdition, type EditionSection, EpubTooLargeError } from "./epub/build.ts";
+import { createEditionFiles } from "./files.ts";
+import type { Edition, Repo, Run, SourceInstance, StoredItem } from "./repo.ts";
+
+export interface PipelineDeps {
+  db: Db;
+  repo: Repo;
+  registry: Registry;
+  secrets: SecretStore;
+  log: Logger;
+  dataDir: string;
+  resolver?: Resolver;
+  now?: () => Date;
+  /** Longest a run may take before it is aborted. Default 10 minutes. */
+  runTimeoutMs?: number;
+  /** Longest one source pull may take. Default 2 minutes. */
+  pullTimeoutMs?: number;
+}
+
+/** Most items one edition run takes; the rest wait for the next run. */
+export const MAX_ITEMS_PER_RUN = 200;
+
+function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  return String(err);
+}
+
+function errorKind(err: unknown): string {
+  if (err instanceof PermanentError) return "permanent";
+  if (err instanceof RetryableError) return "retryable";
+  return "error";
+}
+
+/**
+ * Pull sources → dedupe → transforms → sanitize + EPUB → deliver.
+ * Items are marked as sent only after every volume was delivered, and an
+ * edition with nothing new is skipped rather than sent empty.
+ */
+export class Pipeline {
+  readonly #deps: PipelineDeps;
+  readonly #active = new Map<string, AbortController>();
+  readonly #background = new Set<Promise<void>>();
+
+  constructor(deps: PipelineDeps) {
+    this.#deps = deps;
+  }
+
+  #ctxDeps() {
+    const { db, secrets, log, resolver } = this.#deps;
+    return { db, secrets, log, resolver };
+  }
+
+  /** Pull one source and store new items. Records the cursor or the error. */
+  async pollSource(
+    source: SourceInstance,
+    signal?: AbortSignal,
+  ): Promise<{ added: number; error?: string }> {
+    const { registry, repo } = this.#deps;
+    const plugin = registry.source(source.pluginId);
+    if (!plugin) {
+      const error = `The plugin "${source.pluginId}" is no longer installed`;
+      repo.systemRecordPoll(source.id, { error });
+      return { added: 0, error };
+    }
+    const timeout = AbortSignal.timeout(this.#deps.pullTimeoutMs ?? 120_000);
+    const ctx = createCtx(this.#ctxDeps(), {
+      plugin,
+      ownerId: source.ownerId,
+      instanceId: source.id,
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    });
+    try {
+      const cfg = plugin.config.parse(source.config);
+      const result = await plugin.pull(ctx, cfg, source.cursor ?? undefined);
+      const added = repo.systemUpsertItems(source.id, result.items);
+      repo.systemRecordPoll(source.id, { cursor: result.cursor ?? null, error: null });
+      return { added };
+    } catch (err) {
+      const error = errorMessage(err);
+      repo.systemRecordPoll(source.id, { error });
+      this.#deps.log.warn("source pull failed", {
+        source: source.id,
+        plugin: plugin.id,
+        kind: errorKind(err),
+        error,
+      });
+      return { added: 0, error };
+    }
+  }
+
+  /**
+   * Take the edition's lock and record a run. Returns null when the edition
+   * already has a run going. Call `execute` with the result.
+   */
+  start(edition: Edition, trigger: string): Run | null {
+    return this.#deps.repo.systemStartRun(edition, trigger);
+  }
+
+  /** Start and finish a run. Null when the edition was already running. */
+  async runEdition(edition: Edition, trigger: string): Promise<Run | null> {
+    const run = this.start(edition, trigger);
+    if (!run) return null;
+    await this.execute(edition, run);
+    return this.#deps.repo.systemGetRun(run.id);
+  }
+
+  /**
+   * Start a run without waiting for it (the "Build now" button). Returns
+   * null when the edition is already running.
+   */
+  startInBackground(edition: Edition, trigger: string): Run | null {
+    const run = this.start(edition, trigger);
+    if (!run) return null;
+    const p = this.execute(edition, run).finally(() => this.#background.delete(p));
+    this.#background.add(p);
+    return run;
+  }
+
+  /** Resolves once every background run has finished (tests, shutdown). */
+  async whenIdle(): Promise<void> {
+    while (this.#background.size > 0) await Promise.all(this.#background);
+  }
+
+  /** Abort a run in progress (for shutdown). */
+  abortAll(reason = "Shutting down"): void {
+    for (const c of this.#active.values()) c.abort(new Error(reason));
+  }
+
+  async execute(edition: Edition, run: Run): Promise<void> {
+    const { repo } = this.#deps;
+    const controller = new AbortController();
+    this.#active.set(run.id, controller);
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(this.#deps.runTimeoutMs ?? 600_000),
+    ]);
+    const log = (line: string) => repo.systemAppendRunLog(run.id, line);
+    try {
+      const result = await this.#execute(edition, run, signal, log);
+      repo.systemFinishRun(run.id, result);
+    } catch (err) {
+      const error = errorMessage(err);
+      log(`Failed: ${error}`);
+      repo.systemFinishRun(run.id, { status: "failed", error });
+      this.#deps.log.warn("edition run failed", {
+        edition: edition.id,
+        run: run.id,
+        kind: errorKind(err),
+        error,
+      });
+    } finally {
+      this.#active.delete(run.id);
+    }
+  }
+
+  async #execute(
+    edition: Edition,
+    run: Run,
+    signal: AbortSignal,
+    log: (line: string) => void,
+  ): Promise<{ status: "success" | "skipped"; itemCount: number }> {
+    const { repo, registry } = this.#deps;
+    const delivery = registry.delivery(edition.deliveryPluginId);
+    if (!delivery)
+      throw new PermanentError(`The plugin "${edition.deliveryPluginId}" is no longer installed`);
+    const deliveryConfig = delivery.config.parse(edition.deliveryConfig);
+
+    // 1. Pull every enabled source of the edition. A failing source is
+    //    logged; items already stored from it still go out.
+    const sources = repo
+      .editionSourceIds(edition.ownerId, edition.id)
+      .map((id) => repo.getSource(edition.ownerId, id))
+      .filter((s): s is SourceInstance => s !== null);
+    for (const source of sources) {
+      signal.throwIfAborted();
+      if (!source.enabled) continue;
+      const { added, error } = await this.pollSource(source, signal);
+      log(
+        error
+          ? `Source "${source.name}" failed: ${error}`
+          : `Source "${source.name}": ${added} new item${added === 1 ? "" : "s"}`,
+      );
+    }
+
+    // 2. Dedupe: items this edition hasn't delivered yet.
+    const pending = repo.systemUnsentItems(edition.id, MAX_ITEMS_PER_RUN);
+    if (pending.length === 0) {
+      log("Nothing new; skipped");
+      return { status: "skipped", itemCount: 0 };
+    }
+    log(`${pending.length} item${pending.length === 1 ? "" : "s"} to deliver`);
+
+    // 3. Transforms, in order. A failing transform keeps the item as it was.
+    const transformed: StoredItem[] = [];
+    for (const stored of pending) {
+      signal.throwIfAborted();
+      transformed.push({
+        ...stored,
+        item: await this.#transform(edition, stored.item, signal, log),
+      });
+    }
+
+    // 4. Sanitize and build, grouped by source in the edition's order.
+    const sections: EditionSection[] = sources
+      .map((s) => ({
+        title: s.name,
+        items: transformed.filter((t) => t.sourceInstanceId === s.id).map((t) => t.item),
+      }))
+      .filter((s) => s.items.length > 0);
+    const schedule = edition.trigger.schedule;
+    let epubs;
+    try {
+      epubs = buildEdition({
+        name: edition.name,
+        date: this.#deps.now?.() ?? new Date(),
+        timeZone: schedule.kind === "none" ? undefined : schedule.timeZone,
+        sections,
+        maxBytes: delivery.maxBytes,
+      });
+    } catch (err) {
+      if (err instanceof EpubTooLargeError) throw new PermanentError(err.message, { cause: err });
+      throw err;
+    }
+    log(`Built ${epubs.length === 1 ? "1 EPUB" : `${epubs.length} volumes`}`);
+
+    // 5. Deliver every volume. Any failure fails the run and nothing is
+    //    marked as sent, so the next run tries again.
+    const files = createEditionFiles(
+      { dataDir: this.#deps.dataDir, repo },
+      { ownerId: edition.ownerId, editionId: edition.id, runId: run.id },
+    );
+    const ctx = createCtx(this.#ctxDeps(), {
+      plugin: delivery,
+      ownerId: edition.ownerId,
+      instanceId: edition.id,
+      signal,
+      files,
+    });
+    for (const epub of epubs) {
+      signal.throwIfAborted();
+      const result = await delivery.send(ctx, deliveryConfig, epub);
+      log(result?.message ?? `Delivered ${epub.filename}`);
+    }
+
+    // 6. Mark as sent, then let sources tidy up (e.g. move emails). Only now.
+    repo.systemMarkSent(
+      edition.id,
+      pending.map((p) => p.pk),
+      run.id,
+    );
+    await this.#acknowledge(sources, pending, signal, log);
+    return { status: "success", itemCount: pending.length };
+  }
+
+  async #transform(
+    edition: Edition,
+    item: Item,
+    signal: AbortSignal,
+    log: (line: string) => void,
+  ): Promise<Item> {
+    let current = item;
+    for (const id of edition.transforms) {
+      const plugin = this.#deps.registry.transform(id);
+      if (!plugin) {
+        log(`Transform "${id}" is no longer installed; skipped`);
+        continue;
+      }
+      const ctx = createCtx(this.#ctxDeps(), {
+        plugin,
+        ownerId: edition.ownerId,
+        instanceId: edition.id,
+        signal,
+        extraHosts: plugin.hostsFromItem ? itemHosts(current) : undefined,
+      });
+      try {
+        current = await plugin.apply(ctx, current);
+      } catch (err) {
+        signal.throwIfAborted();
+        log(`Transform "${plugin.name}" failed on "${current.title}": ${errorMessage(err)}`);
+      }
+    }
+    return current;
+  }
+
+  async #acknowledge(
+    sources: SourceInstance[],
+    sent: StoredItem[],
+    signal: AbortSignal,
+    log: (line: string) => void,
+  ): Promise<void> {
+    for (const source of sources) {
+      const plugin: SourcePlugin | undefined = this.#deps.registry.source(source.pluginId);
+      const ids = sent.filter((s) => s.sourceInstanceId === source.id).map((s) => s.item.id);
+      if (!plugin?.acknowledge || ids.length === 0) continue;
+      const ctx = createCtx(this.#ctxDeps(), {
+        plugin,
+        ownerId: source.ownerId,
+        instanceId: source.id,
+        signal,
+      });
+      try {
+        await plugin.acknowledge(ctx, plugin.config.parse(source.config), ids);
+      } catch (err) {
+        log(`Source "${source.name}" couldn't tidy up delivered items: ${errorMessage(err)}`);
+      }
+    }
+  }
+}

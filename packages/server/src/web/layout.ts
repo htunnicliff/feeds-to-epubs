@@ -19,6 +19,8 @@ export interface PageOptions {
   body: SafeHtml;
   user?: PageUser | null;
   status?: number;
+  /** Reload the page every N seconds (for a run in progress). */
+  refreshSeconds?: number;
 }
 
 export function renderPage(assets: WebAssets, opts: PageOptions): Response {
@@ -29,6 +31,7 @@ export function renderPage(assets: WebAssets, opts: PageOptions): Response {
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="robots" content="noindex, nofollow" />
         <meta name="color-scheme" content="light dark" />
+        ${opts.refreshSeconds ? html`<meta http-equiv="refresh" content="${opts.refreshSeconds}" />` : null}
         <title>${opts.title} · ${APP_NAME}</title>
         <link rel="icon" href="data:," />
         ${assets.styles.map((href) => html`<link rel="stylesheet" href="${href}" />`)}
