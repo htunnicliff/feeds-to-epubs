@@ -8,10 +8,14 @@ import { openDb } from "./db/db.ts";
 import { migrate } from "./db/migrate.ts";
 import { createNodeServer } from "./http/node-adapter.ts";
 import { createLogger } from "./log.ts";
+import { createRegistry } from "./plugins/registry.ts";
 import { loadAssets } from "./web/assets.ts";
 
 const log = createLogger();
 const config = loadConfig();
+// Fails fast on a bad plugin id, version or host list.
+const registry = createRegistry();
+log.info("plugins loaded", { plugins: registry.all.map((p) => `${p.kind}:${p.id}@${p.version}`) });
 const db = openDb(path.join(config.dataDir, "app.db"));
 const authDeps = { db, log, publicUrl: config.publicUrl, secret: config.betterAuthSecret };
 // Better Auth's tables first: app tables reference "user".

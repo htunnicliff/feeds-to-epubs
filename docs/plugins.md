@@ -1,0 +1,74 @@
+# Writing a plugin
+
+Plugins are how feeds-to-epubs gets content in, changes it, and sends EPUBs out. There are three kinds:
+
+| Kind          | Does                                  | Implements                                         |
+| ------------- | ------------------------------------- | -------------------------------------------------- |
+| **Source**    | Fetches items (newsletters, posts)    | `pull()`, optionally `watch()` and `acknowledge()` |
+| **Transform** | Rewrites one item (full text, images) | `apply()`                                          |
+| **Delivery**  | Sends a built EPUB somewhere          | `send()`                                           |
+
+Plugins are compiled into the app. There is no runtime install, marketplace or dynamic import: the list in `packages/server/src/plugins/registry.ts` is the whole set.
+
+## Adding one
+
+1. Write one file under `packages/server/src/plugins/sources/`, `transforms/` or `delivery/`.
+2. Add one line to the `plugins` array in `registry.ts`.
+3. Add a contract test under `packages/server/test/plugins/` with the test kit (see below).
+
+```ts
+// packages/server/src/plugins/sources/example-feed.ts
+import * as z from "zod";
+import { defineSource, RetryableError } from "../types.ts";
+
+export const exampleFeed = defineSource({
+  id: "example-feed", // lowercase kebab-case, unique, never changes
+  version: 1, // bump when stored config or cursors change shape
+  name: "Example feed",
+  hosts: ["example.com", "*.cdn.example.com"], // all ctx.http may reach
+  config: z.object({ url: z.url().describe("Feed URL") }),
+  secrets: ["apiToken"], // write-only; read with ctx.secrets.get("apiToken")
+  async pull(ctx, cfg, cursor) {
+    const res = await ctx.http.fetch(cfg.url, { accept: ["application/json"] });
+    if (res.status >= 500) throw new RetryableError(`upstream ${res.status}`);
+    // ...map to items
+    return { items: [], cursor };
+  },
+});
+```
+
+At boot the registry checks every plugin: id format and uniqueness, a positive integer version, a name, valid host patterns, the method for its kind, and a zod config schema for sources and deliveries. A bad plugin stops the server from starting.
+
+## What a plugin gets: `ctx`
+
+A plugin never touches the database, the filesystem or the network directly. It gets a `ctx`:
+
+- `ctx.http.fetch(url, opts)`: fetch that only reaches the plugin's `hosts`, refuses private and local addresses (the Pi is on a home LAN), re-checks every redirect, and enforces timeouts and size limits.
+- `ctx.secrets.get(name)`: the user's secrets for this plugin instance, decrypted on demand.
+- `ctx.kv`: small key-value storage scoped to this plugin instance.
+- `ctx.log`: structured logger tagged with the plugin and instance.
+- `ctx.signal`: abort signal; pass it on and stop work when it fires.
+- `ctx.files` (deliveries only): stores built EPUBs for download.
+
+## Items
+
+```ts
+interface Item {
+  id: string; // stable across pulls: used to dedupe
+  title: string;
+  author?: string;
+  publishedAt: number; // epoch ms
+  url?: string;
+  html: string; // sanitized later; don't trust it
+  assets: { ref: string; mime: string; data?: Uint8Array }[];
+  summaryOnly?: boolean; // ask the readability transform for full text
+}
+```
+
+## Errors
+
+Throw `RetryableError` for failures worth retrying (network, 5xx, rate limits) and `PermanentError` for ones that won't fix themselves (bad credentials, a deleted mailbox). Anything else counts as retryable.
+
+## Config forms
+
+The source and edition pages build their forms from the plugin's zod schema. Supported field types are strings, numbers, booleans, enums and arrays of strings. Use `.describe()` for the field label's help text, and `.default()` for defaults. The same schema validates submissions on the server.
