@@ -101,6 +101,34 @@ Stacks set up before #49 kept credentials in a gitignored `Pulumi.prod.yaml`. Th
 3. Check the committed file still matches your settings (`git diff` is empty if you had nothing extra), then `vp run deploy:preview`. Expect no resource changes. If the SSH key's encoding differs from the one you stored before (OpenSSH vs PKCS#8, or a trailing newline), the `remote.Command`s show an update to their connection; that re-runs the idempotent bootstrap and deploy steps once and is harmless.
 4. Delete `~/Pulumi.prod.yaml.bak` once a deploy works; its encrypted values are useless without the passphrase, but there's no reason to keep them.
 
+## Continuous deployment (#48)
+
+The `deploy` job in `.github/workflows/ci.yml` runs `pulumi up --yes` on every push to `main` once `ci` and `image` pass. There's no approval step: deploy.ts checks `https://<hostname>/healthz` through the tunnel after the containers come up, so a broken deploy fails the job. Pushes queue behind a deploy in progress (`concurrency: deploy-prod`) instead of cancelling it.
+
+The job runs on `ubuntu-24.04-arm`, so the arm64 image builds natively, with the same registry build cache as local deploys. It loads everything from the `feeds-to-epubs` vault with a 1Password service account, joins the tailnet as an ephemeral `tag:ci` node to reach the Pi, then runs Pulumi with those values passed only to the steps that need them.
+
+### One-time setup
+
+1. **Deploy key.** Make an SSH key just for CI (`ssh-keygen -t ed25519 -C feeds-to-epubs-ci`), add the public half to `~/.ssh/authorized_keys` of `pi.user` on the Pi, and save it in the vault as an SSH Key item named `Pi deploy key`. A leaked CI credential then opens only the Pi.
+2. **Tailscale.** In the tailnet policy, add `tag:ci` to `tagOwners` and a grant that lets `tag:ci` reach only the Pi on port 22, for example:
+
+   ```json
+   "tagOwners": { "tag:ci": ["autogroup:admin"] },
+   "grants": [{ "src": ["tag:ci"], "dst": ["<the Pi's tailnet name or tag>"], "ip": ["tcp:22"] }]
+   ```
+
+   Then create an OAuth client with the `auth_keys` write scope for `tag:ci`, and save its id and secret in the vault as an item `Tailscale CI` with fields `client-id` and `client-secret`.
+
+3. **1Password.** Create a service account with read access to the `feeds-to-epubs` vault only.
+4. **GitHub.** In _Settings → Environments → production_ (created by the first run, or create it now), add the service-account token as the environment secret `OP_SERVICE_ACCOUNT_TOKEN`, and limit deployment branches to `main`. Then turn CD on with the repository variable `CD_ENABLED` = `true` (_Settings → Secrets and variables → Actions → Variables_). Set it to anything else to pause deploys.
+5. **Branch protection** on `main` (#11): a push now ships to production.
+
+`PI_HOST` must be the Pi's tailnet address (MagicDNS name or `100.x` IP), since that's all the runner can reach.
+
+### Deploying by hand
+
+When CI can't (Actions down, or debugging), deploy from your machine with `vp run deploy` (see the top of this file). Both paths use the same state on R2 and the same stack lock, so they can't run over each other.
+
 ## Type checking
 
 `vp check` type-checks `infra/` with the rest of the workspace. Keep the code to erasable TypeScript (no enums, namespaces or parameter properties), since Node strips the types at run time.

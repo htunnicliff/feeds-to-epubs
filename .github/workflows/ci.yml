@@ -100,3 +100,94 @@ jobs:
         run: |
           test "$(docker run --rm --entrypoint id feeds-to-epubs:ci -u)" = 10001
           ! docker run --rm --entrypoint sh feeds-to-epubs:ci -c 'command -v npm || command -v pnpm || command -v vp'
+
+  deploy:
+    # Continuous deployment (#48): every push to main that passes `ci` and
+    # `image` deploys with `pulumi up`. No approval gate; deploy.ts fails the
+    # run if /healthz doesn't answer through the tunnel afterwards. Off until
+    # the repository variable CD_ENABLED is "true" (also the kill switch).
+    needs: [ci, image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CD_ENABLED == 'true'
+    # Native arm64, so @pulumi/docker-build builds the Pi's image without QEMU.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+
+      # Installs the CLI only (no `command`); the deploy runs below.
+      - uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
+        with:
+          pulumi-version: 3.278.0
+
+      # A docker-container builder: the default docker driver can't export
+      # the registry build cache image.ts uses.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Everything comes from the 1Password vault the service account can
+      # read. Values stay step outputs (masked), passed only to the steps
+      # that need them, rather than exported to every later step.
+      - name: Load deploy secrets from 1Password
+        id: op
+        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        with:
+          export-env: false
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          CLOUDFLARE_API_TOKEN: op://feeds-to-epubs/Deploy/cloudflare-api-token
+          CLOUDFLARE_ACCOUNT_ID: op://feeds-to-epubs/Deploy/cloudflare-account-id
+          CLOUDFLARE_ZONE_ID: op://feeds-to-epubs/Deploy/cloudflare-zone-id
+          PI_HOST: op://feeds-to-epubs/Deploy/pi-host
+          GHCR_PULL_TOKEN: op://feeds-to-epubs/Deploy/ghcr-pull-token
+          GHCR_PUSH_TOKEN: op://feeds-to-epubs/Deploy/ghcr-push-token
+          PULUMI_BACKEND_URL: op://feeds-to-epubs/Deploy/pulumi-backend-url
+          PULUMI_CONFIG_PASSPHRASE: op://feeds-to-epubs/Deploy/pulumi-passphrase
+          AWS_ACCESS_KEY_ID: op://feeds-to-epubs/Deploy/r2-access-key-id
+          AWS_SECRET_ACCESS_KEY: op://feeds-to-epubs/Deploy/r2-secret-access-key
+          # A key authorized only on the Pi, not your personal key.
+          PI_SSH_KEY: op://feeds-to-epubs/Pi deploy key/private key?ssh-format=openssh
+          TS_OAUTH_CLIENT_ID: op://feeds-to-epubs/Tailscale CI/client-id
+          TS_OAUTH_SECRET: op://feeds-to-epubs/Tailscale CI/client-secret
+
+      # Joins the tailnet as an ephemeral tag:ci node (removed when the job
+      # ends); the tailnet policy lets tag:ci reach only the Pi's SSH port.
+      - name: Join the tailnet
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ steps.op.outputs.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ steps.op.outputs.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ steps.op.outputs.PI_HOST }}
+
+      - name: pulumi up
+        working-directory: infra
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ steps.op.outputs.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.op.outputs.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ZONE_ID: ${{ steps.op.outputs.CLOUDFLARE_ZONE_ID }}
+          PI_HOST: ${{ steps.op.outputs.PI_HOST }}
+          PI_SSH_KEY: ${{ steps.op.outputs.PI_SSH_KEY }}
+          GHCR_PULL_TOKEN: ${{ steps.op.outputs.GHCR_PULL_TOKEN }}
+          GHCR_PUSH_TOKEN: ${{ steps.op.outputs.GHCR_PUSH_TOKEN }}
+          PULUMI_BACKEND_URL: ${{ steps.op.outputs.PULUMI_BACKEND_URL }}
+          PULUMI_CONFIG_PASSPHRASE: ${{ steps.op.outputs.PULUMI_CONFIG_PASSPHRASE }}
+          AWS_ACCESS_KEY_ID: ${{ steps.op.outputs.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ steps.op.outputs.AWS_SECRET_ACCESS_KEY }}
+          PULUMI_SKIP_UPDATE_CHECK: "true"
+        run: |
+          node --version
+          pulumi version
+          pulumi up --yes --non-interactive --skip-preview --stack prod \
+            --message "CI ${GITHUB_SHA::7} (run ${GITHUB_RUN_ID})"
