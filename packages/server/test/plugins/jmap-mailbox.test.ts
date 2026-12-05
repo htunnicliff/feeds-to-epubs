@@ -7,6 +7,7 @@ import {
   JmapMailboxConfig,
   TOKEN_SECRET,
 } from "../../src/plugins/sources/jmap-mailbox.ts";
+import { isHostAllowed } from "../../src/plugins/netguard.ts";
 import { PermanentError, RetryableError } from "../../src/plugins/types.ts";
 import { checkSource, fakeCtx } from "../kit/plugin-kit.ts";
 import { type FakeEmail, fakeJmapServer, publicResolver } from "../support/jmap-server.ts";
@@ -147,6 +148,14 @@ describe("jmap-mailbox pull", () => {
       PermanentError,
     );
     expect(server.requests).toEqual([]);
+  });
+
+  it("allows Fastmail's regional API hosts, and nothing that merely looks like them", () => {
+    const hosts = hostsFor({});
+    expect(isHostAllowed("phl.api.fastmail.com", hosts)).toBe(true);
+    expect(isHostAllowed("api.fastmail.com", hosts)).toBe(true);
+    expect(isHostAllowed("evilapi.fastmail.com.example", hosts)).toBe(false);
+    expect(isHostAllowed("phl-api.fastmail.com", hosts)).toBe(false);
   });
 
   it("requires an https session URL", () => {

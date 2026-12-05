@@ -20,6 +20,8 @@ export const FASTMAIL_SESSION_URL = "https://api.fastmail.com/jmap/session";
 /** Hosts Fastmail's session hands out for API, upload, download and event source. */
 export const FASTMAIL_HOSTS = [
   "api.fastmail.com",
+  // Accounts are served from regional API hosts, e.g. phl.api.fastmail.com.
+  "*.api.fastmail.com",
   "www.fastmailusercontent.com",
   "*.fastmailusercontent.com",
 ];
