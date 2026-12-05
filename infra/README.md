@@ -94,3 +94,23 @@ Two GHCR tokens (classic PATs, since fine-grained tokens can't use GHCR yet):
 - `ghcr.pullToken`: `read:packages` only, stored on the Pi for `docker login`.
 
 If you'd rather not use a registry, the alternative is `docker save | ssh pi docker load` through a `remote.Command` (slower deploys); not implemented.
+
+## The Pi
+
+### Step 0 (manual, once)
+
+1. Flash **Raspberry Pi OS Lite (64-bit)** with Raspberry Pi Imager. In its OS customisation, set the hostname and user (e.g. `pi`), enable SSH with **public-key authentication only**, and paste the public half of a key made for this purpose (`ssh-keygen -t ed25519 -f ~/.ssh/feeds_pi`).
+2. Boot it on the LAN, give it a DHCP reservation, and check `ssh -i ~/.ssh/feeds_pi pi@<ip>` works.
+3. Set `pi.host`, `pi.user`, `pi.sshKey` (the private key) and `pi.lanCidr` in the stack config.
+
+### Bootstrap
+
+`host.ts` runs `scripts/bootstrap.sh` as root over SSH (one `remote.Command`, re-run only when the script's hash or `pi.lanCidr` changes). It's idempotent: running it twice changes nothing.
+
+- Docker Engine and the compose plugin from Docker's apt repository; log rotation and `live-restore` in `daemon.json`
+- `unattended-upgrades`
+- ufw: deny all incoming, allow SSH from `pi.lanCidr` only (the tunnel is outbound-only)
+- `/opt/feeds-to-epubs/{data,secrets}` (data owned by uid 10001, the app's user)
+- Last: key-only SSH (no passwords, no root login), applied only after the deploy user's key login is proven and `sshd -t` passes
+
+Pulumi doesn't notice drift on the host. If you change the Pi by hand, `pulumi up --replace` the `bootstrap` resource to re-apply.
