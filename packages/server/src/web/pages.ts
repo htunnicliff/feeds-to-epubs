@@ -1,6 +1,7 @@
 import { findLiveInvite } from "../auth/invites.ts";
 import { redirect, text } from "../http/body.ts";
 import type { Router } from "../http/router.ts";
+import { type RateLimitRule, tooManyRequests } from "../http/security.ts";
 import { currentSession, type PagesDeps } from "./context.ts";
 import { registerAdminPages } from "./admin.ts";
 import { html } from "./html.ts";
@@ -21,6 +22,8 @@ interface SessionRow {
   createdAt: string | number;
   updatedAt: string | number;
 }
+
+export const INVITE_PAGE_LIMIT: RateLimitRule = { max: 30, windowMs: 10 * 60_000 };
 
 /** Only same-site relative paths are allowed as post-sign-in targets. */
 export function safeNext(value: string | null): string {
@@ -105,7 +108,10 @@ export function registerPages(router: Router, deps: PagesDeps): void {
     });
   });
 
-  router.get("/invite/:token", async ({ req, params }) => {
+  router.get("/invite/:token", async ({ req, params, info }) => {
+    // The page reveals whether a token is live, so limit guessing per client.
+    const wait = deps.limiter.hit(`invite-page:${info.ip}`, INVITE_PAGE_LIMIT);
+    if (wait) return tooManyRequests(wait);
     const invite = findLiveInvite(db, params.token);
     if (!invite) {
       return renderPage(assets, {

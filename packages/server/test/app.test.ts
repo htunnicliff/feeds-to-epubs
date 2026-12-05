@@ -118,7 +118,7 @@ describe("node server", async () => {
     const res = await fetch(`${base}/echo`, {
       method: "POST",
       body: "hi",
-      headers: { "cf-connecting-ip": "203.0.113.9" },
+      headers: { "cf-connecting-ip": "203.0.113.9", origin: publicUrl.origin },
     });
     expect(await res.text()).toBe("203.0.113.9:hi");
   });

@@ -2,7 +2,7 @@ import { type Auth, isPublicAuthRoute } from "./auth/auth.ts";
 import type { Db } from "./db/db.ts";
 import { HttpError, json, text } from "./http/body.ts";
 import { Router, type RequestInfo } from "./http/router.ts";
-import { applySecurityHeaders } from "./http/security.ts";
+import { applySecurityHeaders, isSameOrigin, RateLimiter } from "./http/security.ts";
 import type { Logger } from "./log.ts";
 import type { WebAssets } from "./web/assets.ts";
 import { registerPages } from "./web/pages.ts";
@@ -45,7 +45,7 @@ export function createApp(deps: AppDeps): App {
     return deps.auth.handler(req);
   }
 
-  registerPages(router, deps);
+  registerPages(router, { ...deps, limiter: new RateLimiter() });
 
   async function handle(req: Request, info: RequestInfo): Promise<Response> {
     const url = new URL(req.url);
@@ -56,6 +56,9 @@ export function createApp(deps: AppDeps): App {
       res.headers.set("allow", match.allowed.join(", "));
       return res;
     }
+    // Every state-changing request must come from our own pages. Better Auth
+    // checks this too; doing it here also covers the app's own routes.
+    if (!isSameOrigin(req, deps.publicUrl.origin)) return text("Cross-origin request blocked", 403);
     try {
       return await match.handler({ req, url, params: match.params, info, state: undefined });
     } catch (err) {
