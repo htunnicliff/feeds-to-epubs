@@ -5,6 +5,7 @@ import { createAuth, migrateAuth } from "./auth/auth.ts";
 import { ensureFirstAdminInvite } from "./auth/ops.ts";
 import { loadConfig } from "./config.ts";
 import { Repo } from "./core/repo.ts";
+import { Scheduler } from "./core/scheduler.ts";
 import { openDb } from "./db/db.ts";
 import { migrate } from "./db/migrate.ts";
 import { createNodeServer } from "./http/node-adapter.ts";
@@ -55,13 +56,20 @@ const server = createNodeServer({
   log,
 });
 
-server.listen(config.port, config.host, () =>
+const scheduler = new Scheduler({
+  repo,
+  pipeline: app.pipeline,
+  log: log.child({ component: "scheduler" }),
+});
+
+server.listen(config.port, config.host, () => {
   log.info("listening", {
     host: config.host,
     port: config.port,
     publicUrl: config.publicUrl.origin,
-  }),
-);
+  });
+  scheduler.start();
+});
 
 let stopping = false;
 function shutdown(signal: string): void {
@@ -73,9 +81,12 @@ function shutdown(signal: string): void {
     process.exit(1);
   }, 10_000);
   force.unref();
-  // Abort runs in progress; their items stay unsent and go out next time.
+  // Stop scheduling and abort runs in progress; their items stay unsent and
+  // go out next time.
+  const schedulerStopped = scheduler.stop();
   app.pipeline.abortAll();
   server.close(async () => {
+    await schedulerStopped;
     await app.pipeline.whenIdle();
     db.close();
     log.info("stopped");

@@ -1,9 +1,5 @@
 import * as z from "zod";
 
-/**
- * When an edition builds on its own. Stored as JSON on the edition; the
- * scheduler that acts on it arrives with the triggers milestone.
- */
 export function isTimeZone(tz: string): boolean {
   try {
     return new Intl.DateTimeFormat("en-US", { timeZone: tz }).resolvedOptions().timeZone !== "";
@@ -27,6 +23,10 @@ export const Schedule = z.discriminatedUnion("kind", [
 ]);
 export type Schedule = z.infer<typeof Schedule>;
 
+/**
+ * When an edition builds on its own. Stored as JSON on the edition and acted
+ * on by the scheduler (scheduler.ts); either condition starts a build.
+ */
 export const Trigger = z.object({
   schedule: Schedule.default({ kind: "none" }),
   /** Build as soon as this many unsent items are waiting. */

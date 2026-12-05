@@ -1,6 +1,7 @@
 import * as z from "zod";
 import { removeEditionFiles } from "../core/files.ts";
 import type { Edition } from "../core/repo.ts";
+import { wallClock } from "../core/schedule.ts";
 import { Trigger } from "../core/trigger.ts";
 import { readParams, redirect, text } from "../http/body.ts";
 import type { Router } from "../http/router.ts";
@@ -400,7 +401,6 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
       transforms: parsed.transforms,
       deliveryPluginId: plugin.id,
       deliveryConfig: parsed.config,
-      nextRunAt: null,
     });
     save(session, edition.id, parsed);
     return redirect(`/editions/${edition.id}`);
@@ -467,5 +467,20 @@ export function describeTrigger(e: Edition): string {
   if (s.kind === "daily") parts.push(`daily at ${s.time} (${s.timeZone})`);
   if (s.kind === "weekly") parts.push(`${WEEKDAYS[s.weekday]}s at ${s.time} (${s.timeZone})`);
   if (e.trigger.threshold) parts.push(`at ${e.trigger.threshold} new items`);
-  return parts.length ? parts.join(" or ") : "manual";
+  const when = parts.length ? parts.join(" or ") : "manual";
+  return e.enabled && e.nextRunAt !== null && s.kind !== "none"
+    ? `${when} · next ${formatLocal(e.nextRunAt, s.timeZone)}`
+    : when;
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** `Sat 6 Dec, 06:00` in the schedule's own time zone. */
+export function formatLocal(ms: number, timeZone: string): string {
+  const w = wallClock(ms, timeZone);
+  const month = new Date(Date.UTC(w.year, w.month - 1, 1)).toLocaleString("en-US", {
+    month: "short",
+    timeZone: "UTC",
+  });
+  return `${WEEKDAYS[w.weekday]?.slice(0, 3)} ${w.day} ${month}, ${pad2(w.hour)}:${pad2(w.minute)}`;
 }

@@ -1,0 +1,154 @@
+import type { Logger } from "../log.ts";
+import type { Pipeline } from "./pipeline.ts";
+import type { Edition, Repo } from "./repo.ts";
+import { nextOccurrence } from "./schedule.ts";
+
+export interface SchedulerDeps {
+  repo: Repo;
+  pipeline: Pipeline;
+  log: Logger;
+  now?: () => number;
+  /** Time between ticks. Default 30 seconds. */
+  intervalMs?: number;
+  /** After a failed threshold build, wait this long before trying again. Default 30 minutes. */
+  thresholdRetryMs?: number;
+  /** Sources pulled at once. Default 4. */
+  pollConcurrency?: number;
+}
+
+export interface TickResult {
+  /** Edition ids whose schedule started a run. */
+  scheduled: string[];
+  /** Edition ids whose item threshold started a run. */
+  threshold: string[];
+  /** Source ids pulled because their interval passed. */
+  polled: string[];
+}
+
+/**
+ * Drives everything that happens without a click: scheduled editions,
+ * item-threshold editions and source polling. State lives in the database
+ * (`edition.next_run_at`, `source_instance.next_poll_at`), so a restart
+ * picks up where it left off. A slot missed during downtime is due at the
+ * next tick, and the following slot is computed from "now", so an edition
+ * that missed three mornings builds once, not three times.
+ */
+export class Scheduler {
+  readonly #deps: SchedulerDeps;
+  #timer: NodeJS.Timeout | null = null;
+  #ticking: Promise<unknown> | null = null;
+  #stopped = true;
+  /** Set by stop(): a tick in progress stops starting new work. */
+  #halted = false;
+  #abort = new AbortController();
+
+  constructor(deps: SchedulerDeps) {
+    this.#deps = deps;
+  }
+
+  #now(): number {
+    return this.#deps.now?.() ?? Date.now();
+  }
+
+  /** Tick now, then every interval until `stop()`. */
+  start(): void {
+    if (!this.#stopped) return;
+    this.#stopped = false;
+    this.#halted = false;
+    if (this.#abort.signal.aborted) this.#abort = new AbortController();
+    this.#loop();
+  }
+
+  #loop(): void {
+    if (this.#stopped) return;
+    this.#ticking = this.tick()
+      .catch((err: unknown) => this.#deps.log.error("scheduler tick failed", { err }))
+      .finally(() => {
+        this.#ticking = null;
+        if (this.#stopped) return;
+        this.#timer = setTimeout(() => this.#loop(), this.#deps.intervalMs ?? 30_000);
+        this.#timer.unref();
+      });
+  }
+
+  /**
+   * Stop ticking, abort its source pulls and wait for the tick in progress.
+   * Edition runs it started belong to the pipeline (see Pipeline.abortAll).
+   */
+  async stop(): Promise<void> {
+    this.#stopped = true;
+    this.#halted = true;
+    this.#abort.abort(new Error("Shutting down"));
+    if (this.#timer) clearTimeout(this.#timer);
+    this.#timer = null;
+    await this.#ticking;
+  }
+
+  /** One pass: start due editions, pull due sources, then check thresholds. */
+  async tick(): Promise<TickResult> {
+    const { repo, log } = this.#deps;
+    const now = this.#now();
+
+    // Editions saved before the scheduler existed have no next run yet.
+    for (const e of repo.systemEditionsMissingNextRun())
+      repo.systemSetNextRun(e.id, nextOccurrence(e.trigger.schedule, now));
+
+    const scheduled: string[] = [];
+    for (const e of repo.systemEditionsDue(now)) {
+      if (this.#halted) break;
+      if (e.trigger.schedule.kind === "none") {
+        repo.systemSetNextRun(e.id, null);
+        continue;
+      }
+      // Already running (say, from Build now): leave next_run_at alone and
+      // try again next tick, so the scheduled build still happens.
+      if (!this.#deps.pipeline.startInBackground(e, "schedule")) continue;
+      repo.systemSetNextRun(e.id, nextOccurrence(e.trigger.schedule, now));
+      scheduled.push(e.id);
+      log.info("scheduled build started", { edition: e.id });
+    }
+
+    const polled = await this.#pollDueSources(now);
+    const threshold = this.#checkThresholds(now);
+    return { scheduled, threshold, polled };
+  }
+
+  async #pollDueSources(now: number): Promise<string[]> {
+    const due = this.#deps.repo.systemSourcesDueForPoll(now);
+    const polled: string[] = [];
+    const worker = async () => {
+      for (let s = due.shift(); s; s = due.shift()) {
+        if (this.#halted) return;
+        await this.#deps.pipeline.pollSource(s, this.#abort.signal);
+        polled.push(s.id);
+      }
+    };
+    await Promise.all(Array.from({ length: this.#deps.pollConcurrency ?? 4 }, worker));
+    return polled;
+  }
+
+  #checkThresholds(now: number): string[] {
+    const { repo, pipeline, log } = this.#deps;
+    const started: string[] = [];
+    for (const e of repo.systemEditionsWithThreshold()) {
+      if (!this.#thresholdReached(e, now)) continue;
+      if (!pipeline.startInBackground(e, "threshold")) continue;
+      started.push(e.id);
+      log.info("threshold build started", { edition: e.id });
+    }
+    return started;
+  }
+
+  #thresholdReached(e: Edition, now: number): boolean {
+    const { repo } = this.#deps;
+    const threshold = e.trigger.threshold;
+    if (threshold === null) return false;
+    const last = repo.systemLastRun(e.id);
+    if (last?.status === "running") return false;
+    // Don't hammer a broken delivery every tick.
+    const retryMs = this.#deps.thresholdRetryMs ?? 30 * 60_000;
+    if (last?.status === "failed" && (last.finishedAt ?? last.startedAt) > now - retryMs)
+      return false;
+    return repo.systemCountUnsent(e.id) >= threshold;
+  }
+}

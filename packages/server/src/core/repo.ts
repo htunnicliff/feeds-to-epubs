@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Db, transaction } from "../db/db.ts";
 import type { Item } from "../plugins/types.ts";
+import { nextOccurrence } from "./schedule.ts";
 import { Trigger } from "./trigger.ts";
 
 /**
@@ -235,11 +236,15 @@ export class Repo {
     );
   }
 
+  /** Enabled sources whose poll interval has passed and that feed at least one enabled edition. */
   systemSourcesDueForPoll(now: number): SourceInstance[] {
     return (
       this.db
         .prepare(
-          "SELECT * FROM source_instance WHERE enabled = 1 AND (next_poll_at IS NULL OR next_poll_at <= ?)",
+          `SELECT * FROM source_instance s WHERE s.enabled = 1 AND (s.next_poll_at IS NULL OR s.next_poll_at <= ?)
+           AND EXISTS (SELECT 1 FROM edition_source es JOIN edition e ON e.id = es.edition_id
+                       WHERE es.source_instance_id = s.id AND e.enabled = 1)
+           ORDER BY s.next_poll_at`,
         )
         .all(now) as Row[]
     ).map(toSource);
@@ -295,12 +300,15 @@ export class Repo {
       transforms: string[];
       deliveryPluginId: string;
       deliveryConfig: unknown;
-      nextRunAt: number | null;
+      /** Defaults to the schedule's next slot. */
+      nextRunAt?: number | null;
       enabled?: boolean;
     },
   ): Edition {
     const id = randomUUID();
     const t = Date.now();
+    const nextRunAt =
+      input.nextRunAt === undefined ? nextOccurrence(input.trigger.schedule, t) : input.nextRunAt;
     this.db
       .prepare(
         `INSERT INTO edition (id, owner_id, name, enabled, trigger, next_run_at, transforms, delivery_plugin_id, delivery_config, created_at, updated_at)
@@ -312,7 +320,7 @@ export class Repo {
         input.name,
         input.enabled === false ? 0 : 1,
         JSON.stringify(input.trigger),
-        input.nextRunAt,
+        nextRunAt,
         JSON.stringify(input.transforms),
         input.deliveryPluginId,
         JSON.stringify(input.deliveryConfig),
@@ -330,12 +338,19 @@ export class Repo {
       trigger?: Trigger;
       transforms?: string[];
       deliveryConfig?: unknown;
+      /** Defaults to the next slot when the schedule changes or the edition is re-enabled. */
       nextRunAt?: number | null;
       enabled?: boolean;
     },
   ): Edition | null {
     const e = this.getEdition(ownerId, id);
     if (!e) return null;
+    let nextRunAt = patch.nextRunAt === undefined ? e.nextRunAt : patch.nextRunAt;
+    const schedule = patch.trigger?.schedule ?? e.trigger.schedule;
+    const rescheduled = JSON.stringify(schedule) !== JSON.stringify(e.trigger.schedule);
+    const reenabled = patch.enabled === true && !e.enabled;
+    if (patch.nextRunAt === undefined && (rescheduled || reenabled))
+      nextRunAt = nextOccurrence(schedule, Date.now());
     this.db
       .prepare(
         "UPDATE edition SET name = ?, enabled = ?, trigger = ?, next_run_at = ?, transforms = ?, delivery_config = ?, updated_at = ? WHERE owner_id = ? AND id = ?",
@@ -344,7 +359,7 @@ export class Repo {
         patch.name ?? e.name,
         (patch.enabled ?? e.enabled) ? 1 : 0,
         JSON.stringify(patch.trigger ?? e.trigger),
-        patch.nextRunAt === undefined ? e.nextRunAt : patch.nextRunAt,
+        nextRunAt,
         JSON.stringify(patch.transforms ?? e.transforms),
         JSON.stringify(patch.deliveryConfig ?? e.deliveryConfig),
         Date.now(),
@@ -411,6 +426,17 @@ export class Repo {
           "SELECT e.* FROM edition e JOIN edition_source es ON es.edition_id = e.id WHERE es.source_instance_id = ? AND e.enabled = 1",
         )
         .all(sourceId) as Row[]
+    ).map(toEdition);
+  }
+
+  /** Scheduled editions with no next run yet (created before the scheduler existed). */
+  systemEditionsMissingNextRun(): Edition[] {
+    return (
+      this.db
+        .prepare(
+          "SELECT * FROM edition WHERE enabled = 1 AND next_run_at IS NULL AND json_extract(trigger, '$.schedule.kind') <> 'none'",
+        )
+        .all() as Row[]
     ).map(toEdition);
   }
 
@@ -545,6 +571,13 @@ export class Repo {
         )
         .all(ownerId, editionId, limit) as Row[]
     ).map(toRun);
+  }
+
+  systemLastRun(editionId: string): Run | null {
+    const r = this.db
+      .prepare("SELECT * FROM run WHERE edition_id = ? ORDER BY started_at DESC LIMIT 1")
+      .get(editionId) as Row | undefined;
+    return r ? toRun(r) : null;
   }
 
   /** At boot, runs left "running" by a crash are marked failed so the lock frees. */

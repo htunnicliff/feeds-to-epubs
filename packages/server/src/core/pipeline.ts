@@ -47,6 +47,8 @@ export class Pipeline {
   readonly #deps: PipelineDeps;
   readonly #active = new Map<string, AbortController>();
   readonly #background = new Set<Promise<void>>();
+  /** Polls in flight by source id, so the scheduler and a run never pull one source twice at once. */
+  readonly #polling = new Map<string, Promise<{ added: number; error?: string }>>();
 
   constructor(deps: PipelineDeps) {
     this.#deps = deps;
@@ -57,8 +59,23 @@ export class Pipeline {
     return { db, secrets, log, resolver };
   }
 
-  /** Pull one source and store new items. Records the cursor or the error. */
-  async pollSource(
+  /**
+   * Pull one source and store new items. Records the cursor or the error.
+   * A source already being pulled isn't pulled again: callers share that
+   * pull's result, so cursors are never written out of order.
+   */
+  pollSource(
+    source: SourceInstance,
+    signal?: AbortSignal,
+  ): Promise<{ added: number; error?: string }> {
+    const inFlight = this.#polling.get(source.id);
+    if (inFlight) return inFlight;
+    const p = this.#pollSource(source, signal).finally(() => this.#polling.delete(source.id));
+    this.#polling.set(source.id, p);
+    return p;
+  }
+
+  async #pollSource(
     source: SourceInstance,
     signal?: AbortSignal,
   ): Promise<{ added: number; error?: string }> {

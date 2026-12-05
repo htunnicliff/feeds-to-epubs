@@ -328,6 +328,8 @@ describe("edition pages", () => {
 
     const home = await squash(await app.fetch(get("/", { cookie: ada.cookie })));
     expect(home).toContain("daily at 06:30 (America/Denver) or at 15 new items");
+    expect(edition?.nextRunAt).toBeGreaterThan(Date.now());
+    expect(home).toMatch(/new items · next \w{3} \d{1,2} \w{3}, 06:30/);
   });
 
   test("invalid schedule, delivery config or transform re-renders with errors", async () => {
