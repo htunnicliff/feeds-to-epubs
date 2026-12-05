@@ -234,3 +234,90 @@ button:disabled {
     grid-template-columns: 1fr;
   }
 }
+
+.items > li.row {
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.items > li.row > div:first-child {
+  flex: 1 1 16rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+fieldset.choice {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+fieldset.choice legend {
+  font-weight: 500;
+  padding: 0;
+}
+
+fieldset.choice label,
+label.check {
+  font-weight: 400;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.25rem;
+}
+
+[data-when] {
+  display: grid;
+  gap: 0.5rem;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+select {
+  font: inherit;
+  font-size: max(1rem, 16px);
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+}
+
+.result {
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.result p {
+  margin-top: 0;
+}
+
+.copy {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem;
+}
+
+.status-live {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.status-revoked {
+  color: var(--danger);
+  border-color: var(--danger);
+}

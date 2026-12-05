@@ -209,6 +209,8 @@ export function invitesPlugin(db: Db, publicUrl: URL) {
             const user = userId ? await ctx.context.internalAdapter.findUserById(userId) : null;
             if (!user)
               throw new APIError("BAD_REQUEST", { message: "Unknown user for recovery invite" });
+          } else if (email && (await ctx.context.internalAdapter.findUserByEmail(email))) {
+            throw new APIError("BAD_REQUEST", { message: "A user with that email already exists" });
           }
           const { invite, token } = createInvite(db, {
             purpose,

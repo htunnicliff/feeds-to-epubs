@@ -1,17 +1,10 @@
-import type { Auth } from "../auth/auth.ts";
 import { findLiveInvite } from "../auth/invites.ts";
-import type { Db } from "../db/db.ts";
 import { redirect, text } from "../http/body.ts";
 import type { Router } from "../http/router.ts";
-import type { WebAssets } from "./assets.ts";
+import { currentSession, type PagesDeps } from "./context.ts";
+import { registerAdminPages } from "./admin.ts";
 import { html } from "./html.ts";
-import { type PageUser, renderPage } from "./layout.ts";
-
-export interface PagesDeps {
-  db: Db;
-  auth: Auth;
-  assets: WebAssets;
-}
+import { formatDate, type PageUser, renderPage } from "./layout.ts";
 
 interface PasskeyRow {
   id: string;
@@ -29,21 +22,11 @@ interface SessionRow {
   updatedAt: string | number;
 }
 
-export async function currentSession(auth: Auth, req: Request) {
-  return auth.api.getSession({ headers: req.headers });
-}
-
 /** Only same-site relative paths are allowed as post-sign-in targets. */
 export function safeNext(value: string | null): string {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\"))
     return "/";
   return value;
-}
-
-function formatDate(value: string | number | null): string {
-  if (value === null) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
 }
 
 /** A short, human description of a user agent string. */
@@ -74,6 +57,7 @@ export function describeAgent(ua: string | null): string {
 
 export function registerPages(router: Router, deps: PagesDeps): void {
   const { db, auth, assets } = deps;
+  registerAdminPages(router, deps);
 
   router.get(
     "/assets/:name",

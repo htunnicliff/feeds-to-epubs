@@ -3,6 +3,7 @@
 import "./style.css";
 import { authClient } from "./auth-client.ts";
 import { accountPage } from "./pages/account.ts";
+import { adminPage } from "./pages/admin.ts";
 import { invitePage } from "./pages/invite.ts";
 import { signInPage } from "./pages/sign-in.ts";
 
@@ -10,6 +11,7 @@ const pages: Record<string, () => void> = {
   "sign-in": signInPage,
   invite: invitePage,
   account: accountPage,
+  admin: adminPage,
 };
 
 function start(): void {

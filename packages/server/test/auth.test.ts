@@ -57,6 +57,11 @@ describe("Better Auth on node:sqlite", () => {
       "POST /api/auth/passkey/update-passkey",
       "POST /api/auth/passkey/delete-passkey",
       "POST /api/auth/revoke-other-sessions",
+      "POST /api/auth/invite/create",
+      "POST /api/auth/invite/revoke",
+      "POST /api/auth/admin/ban-user",
+      "POST /api/auth/admin/unban-user",
+      "POST /api/auth/admin/revoke-user-sessions",
     ]);
   });
 });

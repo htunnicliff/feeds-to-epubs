@@ -35,3 +35,30 @@ export function formText(form: HTMLFormElement, name: string): string {
   const value = new FormData(form).get(name);
   return typeof value === "string" ? value.trim() : "";
 }
+
+/**
+ * POST JSON to a Better Auth endpoint under /api/auth. Returns an error
+ * message, or null on success, plus the parsed body.
+ */
+export async function postAuth(
+  path: string,
+  body: unknown,
+): Promise<{ error: string | null; data: unknown }> {
+  try {
+    const res = await fetch(`/api/auth${path}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data: unknown = await res.json().catch(() => null);
+    if (res.ok) return { error: null, data };
+    const message =
+      data && typeof data === "object" && "message" in data && typeof data.message === "string"
+        ? data.message
+        : `Request failed (${res.status})`;
+    return { error: message, data: null };
+  } catch {
+    return { error: "Couldn't reach the server. Check your connection and try again.", data: null };
+  }
+}

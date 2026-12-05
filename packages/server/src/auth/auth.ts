@@ -56,7 +56,26 @@ export function authOptions({ db, publicUrl, secret, log, appName = "Feeds to EP
       updateAge: 60 * 60 * 24,
       freshAge: 60 * 60,
     },
-    user: { deleteUser: { enabled: false }, changeEmail: { enabled: false } },
+    user: {
+      deleteUser: { enabled: false },
+      changeEmail: { enabled: false },
+      additionalFields: {
+        // Set by the session hook below; shown in the admin users list.
+        lastSignInAt: { type: "date", required: false, input: false },
+      },
+    },
+    databaseHooks: {
+      session: {
+        create: {
+          after: async (session) => {
+            db.prepare(`UPDATE "user" SET lastSignInAt = ? WHERE id = ?`).run(
+              new Date().toISOString(),
+              session.userId,
+            );
+          },
+        },
+      },
+    },
     rateLimit: {
       enabled: true,
       storage: "database",
@@ -207,6 +226,12 @@ export const PUBLIC_AUTH_ROUTES: ReadonlyArray<readonly [method: string, path: s
   ["POST", "/api/auth/passkey/update-passkey"],
   ["POST", "/api/auth/passkey/delete-passkey"],
   ["POST", "/api/auth/revoke-other-sessions"],
+  // Admin-only (each endpoint checks the admin role itself).
+  ["POST", "/api/auth/invite/create"],
+  ["POST", "/api/auth/invite/revoke"],
+  ["POST", "/api/auth/admin/ban-user"],
+  ["POST", "/api/auth/admin/unban-user"],
+  ["POST", "/api/auth/admin/revoke-user-sessions"],
 ];
 
 export function isPublicAuthRoute(method: string, pathname: string): boolean {

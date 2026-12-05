@@ -40,6 +40,7 @@ export function renderPage(assets: WebAssets, opts: PageOptions): Response {
           ${
             opts.user
               ? html`<nav>
+                  ${opts.user.role === "admin" ? html`<a href="/admin">Admin</a>` : null}
                   <a href="/account">Account</a>
                   <button type="button" class="link" data-action="sign-out">Sign out</button>
                 </nav>`
@@ -55,4 +56,11 @@ export function renderPage(assets: WebAssets, opts: PageOptions): Response {
   const headers: Record<string, string> = {};
   if (assets.dev) headers["content-security-policy"] = DEV_CSP;
   return htmlResponse(doc.value, { status: opts.status ?? 200, headers });
+}
+
+/** `YYYY-MM-DD` for an ISO string or epoch ms; "" for missing or invalid values. */
+export function formatDate(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
 }
