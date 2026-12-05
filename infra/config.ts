@@ -1,6 +1,14 @@
 import * as pulumi from "@pulumi/pulumi";
+import { ENV, type EnvName, RETIRED_KEYS } from "./env.ts";
 
-/** Typed stack configuration. Set values with `pulumi config set [--secret]`. */
+export { ENV, RETIRED_KEYS };
+
+/**
+ * Typed stack configuration. Plain settings come from the committed
+ * `Pulumi.prod.yaml`; credentials and the identifiers kept out of the
+ * public repo come from environment variables (see ENV and op.env), never
+ * from stack config, so nothing secret is ever written to git (#49).
+ */
 export interface StackConfig {
   cloudflare: {
     apiToken: pulumi.Output<string>;
@@ -32,69 +40,161 @@ export interface StackConfig {
     username: string;
     /** read:packages token used on the Pi */
     pullToken: pulumi.Output<string>;
-    /** write:packages token used to push from this machine */
+    /** write:packages token used to push from the deploying machine */
     pushToken: pulumi.Output<string>;
   };
 }
 
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const HOST = /^[a-zA-Z0-9](?:[a-zA-Z0-9.:-]*[a-zA-Z0-9])?$/;
 const CIDR = /^\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}$/;
+const HEX32 = /^[0-9a-f]{32}$/;
 
 function check(name: string, value: string, re: RegExp, hint: string): string {
-  if (!re.test(value)) throw new Error(`Config ${name}="${value}" is invalid: ${hint}`);
+  if (!re.test(value)) throw new Error(`${name}="${value}" is invalid: ${hint}`);
   return value;
 }
 
-export function loadConfig(): StackConfig {
-  const cf = new pulumi.Config("cloudflare");
-  const app = new pulumi.Config();
-  const repo = app.require("ghcr.repo");
+/** Same as StackConfig, with credentials as plain strings (before pulumi.secret). */
+export type PlainConfig = Omit<StackConfig, "cloudflare" | "pi" | "ghcr"> & {
+  cloudflare: Omit<StackConfig["cloudflare"], "apiToken"> & { apiToken: string };
+  pi: Omit<StackConfig["pi"], "sshKey"> & { sshKey: string };
+  ghcr: Omit<StackConfig["ghcr"], "pullToken" | "pushToken"> & {
+    pullToken: string;
+    pushToken: string;
+  };
+};
+
+/**
+ * Keys pasted through some UIs arrive with literal `\n`s, and 1Password
+ * drops the final newline; OpenSSH-style parsers want real line breaks.
+ */
+export function normalizeKey(key: string): string {
+  const k = key.includes("\n") ? key : key.replaceAll(String.raw`\n`, "\n");
+  return `${k.trim()}\n`;
+}
+
+/**
+ * Build the configuration from stack config (`project` keys without their
+ * namespace, other namespaces as `ns:key`) and the environment. Pure, so it
+ * can be tested without a Pulumi engine.
+ */
+export function resolveConfig(input: {
+  project: string;
+  config: Record<string, string>;
+  env: Record<string, string | undefined>;
+}): PlainConfig {
+  const { project, env } = input;
+  // Accept either `project:key` or `key` for the project's own keys.
+  const config: Record<string, string> = {};
+  for (const [k, v] of Object.entries(input.config))
+    config[k.startsWith(`${project}:`) ? k.slice(project.length + 1) : k] = v;
+
+  const stale = Object.keys(RETIRED_KEYS).filter((k) => k in config);
+  if (stale.length > 0)
+    throw new Error(
+      `Stack config still sets ${stale.join(", ")}. These now come from environment variables ` +
+        `(${stale.map((k) => RETIRED_KEYS[k]).join(", ")}). Remove them with ` +
+        `\`pulumi config rm <key>\` (namespace "${project}:" for the project's own keys).`,
+    );
+
+  const missing = (Object.keys(ENV) as EnvName[]).filter((n) => !env[n]?.trim());
+  if (missing.length > 0)
+    throw new Error(
+      `Missing environment variable${missing.length === 1 ? "" : "s"}: ` +
+        `${missing.map((n) => `${n} (${ENV[n]})`).join("; ")}. ` +
+        "Run Pulumi through 1Password: `vp run deploy` or `op run --env-file=op.env -- pulumi …` in infra/.",
+    );
+  const fromEnv = (n: EnvName) => env[n]!.trim();
+
+  const require = (key: string): string => {
+    const v = config[key];
+    if (v === undefined || v === "")
+      throw new Error(`Missing stack config "${key}": pulumi config set ${key} <value>`);
+    return v;
+  };
+  const integer = (key: string, fallback: number, min: number): number => {
+    const raw = config[key];
+    if (raw === undefined) return fallback;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < min)
+      throw new Error(`Config ${key}=${raw} must be an integer of at least ${min}`);
+    return n;
+  };
+  const boolean = (key: string, fallback: boolean): boolean => {
+    const raw = config[key];
+    if (raw === undefined) return fallback;
+    if (raw !== "true" && raw !== "false")
+      throw new Error(`Config ${key}=${raw} must be true or false`);
+    return raw === "true";
+  };
+
+  const repo = check(
+    "Config ghcr.repo",
+    require("ghcr.repo").toLowerCase(),
+    /^ghcr\.io\/[a-z0-9-]+\/[a-z0-9._-]+$/,
+    "ghcr.io/<owner>/<name>",
+  );
   return {
     cloudflare: {
-      apiToken: cf.requireSecret("apiToken"),
+      apiToken: fromEnv("CLOUDFLARE_API_TOKEN"),
       accountId: check(
-        "accountId",
-        app.require("accountId"),
-        /^[0-9a-f]{32}$/,
+        "CLOUDFLARE_ACCOUNT_ID",
+        fromEnv("CLOUDFLARE_ACCOUNT_ID").toLowerCase(),
+        HEX32,
         "32 hex characters",
       ),
-      zoneId: check("zoneId", app.require("zoneId"), /^[0-9a-f]{32}$/, "32 hex characters"),
+      zoneId: check(
+        "CLOUDFLARE_ZONE_ID",
+        fromEnv("CLOUDFLARE_ZONE_ID").toLowerCase(),
+        HEX32,
+        "32 hex characters",
+      ),
     },
-    pluginKeyGeneration: (() => {
-      const gen = app.getNumber("pluginKeyGeneration") ?? 1;
-      if (!Number.isInteger(gen) || gen < 1)
-        throw new Error(`Config pluginKeyGeneration=${gen} must be a positive integer`);
-      return gen;
-    })(),
+    pluginKeyGeneration: integer("pluginKeyGeneration", 1, 1),
     hostname: check(
-      "hostname",
-      app.require("hostname").toLowerCase(),
+      "Config hostname",
+      require("hostname").toLowerCase(),
       HOSTNAME,
       "a DNS name like feeds.example.com",
     ),
     pi: {
-      host: app.require("pi.host"),
-      user: app.get("pi.user") ?? "pi",
-      sshKey: app.requireSecret("pi.sshKey"),
-      port: app.getNumber("pi.port") ?? 22,
+      host: check("PI_HOST", fromEnv("PI_HOST"), HOST, "a host name or IP address"),
+      user: config["pi.user"] ?? "pi",
+      sshKey: normalizeKey(fromEnv("PI_SSH_KEY")),
+      port: integer("pi.port", 22, 1),
       lanCidr: check(
-        "pi.lanCidr",
-        app.get("pi.lanCidr") ?? "192.168.0.0/16",
+        "Config pi.lanCidr",
+        config["pi.lanCidr"] ?? "192.168.0.0/16",
         CIDR,
         "an IPv4 CIDR like 192.168.1.0/24",
       ),
-      dedicated: app.getBoolean("pi.dedicated") ?? true,
+      dedicated: boolean("pi.dedicated", true),
     },
     ghcr: {
-      repo: check(
-        "ghcr.repo",
-        repo.toLowerCase(),
-        /^ghcr\.io\/[a-z0-9-]+\/[a-z0-9._-]+$/,
-        "ghcr.io/<owner>/<name>",
-      ),
-      username: app.get("ghcr.username") ?? repo.split("/")[1],
-      pullToken: app.requireSecret("ghcr.pullToken"),
-      pushToken: app.requireSecret("ghcr.pushToken"),
+      repo,
+      username: config["ghcr.username"] ?? repo.split("/")[1],
+      pullToken: fromEnv("GHCR_PULL_TOKEN"),
+      pushToken: fromEnv("GHCR_PUSH_TOKEN"),
+    },
+  };
+}
+
+export function loadConfig(): StackConfig {
+  const plain = resolveConfig({
+    project: pulumi.getProject(),
+    config: pulumi.runtime.allConfig(),
+    env: process.env,
+  });
+  // Every credential is a secret Output from here on, so state and previews mask it.
+  return {
+    ...plain,
+    cloudflare: { ...plain.cloudflare, apiToken: pulumi.secret(plain.cloudflare.apiToken) },
+    pi: { ...plain.pi, sshKey: pulumi.secret(plain.pi.sshKey) },
+    ghcr: {
+      ...plain.ghcr,
+      pullToken: pulumi.secret(plain.ghcr.pullToken),
+      pushToken: pulumi.secret(plain.ghcr.pushToken),
     },
   };
 }

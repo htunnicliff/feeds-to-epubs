@@ -35,6 +35,7 @@ secrets/
 cloudflared.env
 data/
 
-# Stack config holds account ids and passphrase-encrypted secrets; keep it
-# out of the repo (back it up with the passphrase).
+# Stack files hold settings only (#49). prod is committed; other stacks stay
+# local unless added on purpose.
 infra/Pulumi.*.yaml
+!infra/Pulumi.prod.yaml

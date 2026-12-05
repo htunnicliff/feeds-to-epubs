@@ -37,7 +37,7 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ["packages/*/test/**/*.test.ts"],
+    include: ["packages/*/test/**/*.test.ts", "infra/test/**/*.test.ts"],
     pool: "forks",
     testTimeout: 15_000,
   },
@@ -46,6 +46,24 @@ export default defineConfig({
     tasks: {
       // Builds fixture editions and validates them with W3C epubcheck.
       // Needs Java and EPUBCHECK_JAR (see .github/workflows/ci.yml).
+      // Deploys with credentials from 1Password (infra/op.env, #49). Needs
+      // the 1Password CLI and Pulumi; extra args go to Pulumi, e.g.
+      // `vp run deploy -- --yes`. Never cached: each run talks to the world.
+      deploy: {
+        command: "op run --env-file=op.env -- pulumi up --stack prod",
+        cwd: "infra",
+        cache: false,
+      },
+      "deploy:preview": {
+        command: "op run --env-file=op.env -- pulumi preview --stack prod",
+        cwd: "infra",
+        cache: false,
+      },
+      // Fails if a committed stack file holds secrets or private identifiers.
+      "check:stack-config": {
+        command: "vpx infra/scripts/check-stack-config.ts",
+        cache: false,
+      },
       epubcheck: {
         command: "vpx packages/server/scripts/epubcheck.ts",
         cache: { env: ["EPUBCHECK_JAR"] },
