@@ -114,3 +114,21 @@ If you'd rather not use a registry, the alternative is `docker save | ssh pi doc
 - Last: key-only SSH (no passwords, no root login), applied only after the deploy user's key login is proven and `sshd -t` passes
 
 Pulumi doesn't notice drift on the host. If you change the Pi by hand, `pulumi up --replace` the `bootstrap` resource to re-apply.
+
+## Deploy
+
+`deploy.ts` runs after the bootstrap, all over SSH:
+
+1. Each app secret is written with `remote.Command` + `stdin` into `/opt/feeds-to-epubs/secrets/<name>` via `install -m 0400 -o 10001` (never on local disk or in argv).
+2. The tunnel token goes into a root-only `cloudflared.env`.
+3. `compose.yaml` is copied with `remote.CopyToRemote` (staged, then installed by the deploy step), and `.env` gets `IMAGE=<repo>@<digest>` and `PUBLIC_URL`.
+4. `docker login ghcr.io --password-stdin` with the read-only pull token.
+5. `docker compose pull && docker compose up -d --wait --remove-orphans`, triggered only by the image digest, the compose file's hash or a secret change. `--wait` fails if a container isn't healthy, which fails `pulumi up`.
+6. From the machine running Pulumi, `https://<hostname>/healthz` must return 200 through the tunnel.
+
+A second `pulumi up` with nothing changed is a no-op: every step is keyed on its inputs.
+
+```sh
+cd infra
+pulumi up
+```

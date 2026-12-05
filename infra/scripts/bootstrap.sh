@@ -100,6 +100,8 @@ done
 install -d -m 0755 -o root -g root "$APP_DIR"
 install -d -m 0750 -o "$APP_UID" -g "$APP_UID" "$APP_DIR/data"
 install -d -m 0750 -o root -g "$APP_UID" "$APP_DIR/secrets"
+# Files Pulumi copies over SFTP as the deploy user land here first.
+if [[ -n "${SUDO_USER:-}" ]]; then install -d -m 0755 -o "$SUDO_USER" -g "$SUDO_USER" "$APP_DIR/stage"; fi
 
 # ---- SSH: key-only. Last, and only once key login is proven ------------------
 # Pulumi reached this host with an SSH key, which proves key login works for
