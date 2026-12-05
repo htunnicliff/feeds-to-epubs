@@ -30,7 +30,7 @@ describe("responses", () => {
     expect(res.headers.get("content-security-policy")).toContain("default-src 'self'");
     expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(res.headers.get("referrer-policy")).toBe("same-origin");
     expect(res.headers.get("strict-transport-security")).toMatch(/max-age=/);
   });
 
@@ -46,8 +46,10 @@ describe("responses", () => {
 
   test("handler errors become 500 without leaking details", async () => {
     const lines: string[] = [];
-    const { db, auth } = await makeApp();
+    const { db, auth, registry, secrets } = await makeApp();
     const app = createApp({
+      registry,
+      secrets,
       db,
       auth,
       log: createLogger({ write: (l) => lines.push(l) }),

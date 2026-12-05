@@ -4,6 +4,7 @@ import "./style.css";
 import { authClient } from "./auth-client.ts";
 import { accountPage } from "./pages/account.ts";
 import { adminPage } from "./pages/admin.ts";
+import { editionPage } from "./pages/edition.ts";
 import { invitePage } from "./pages/invite.ts";
 import { signInPage } from "./pages/sign-in.ts";
 
@@ -12,6 +13,7 @@ const pages: Record<string, () => void> = {
   invite: invitePage,
   account: accountPage,
   admin: adminPage,
+  edition: editionPage,
 };
 
 function start(): void {
@@ -20,6 +22,12 @@ function start(): void {
     button.addEventListener("click", () => {
       button.disabled = true;
       void authClient.signOut().finally(() => window.location.assign("/sign-in"));
+    });
+  }
+  // Forms that need a confirmation before they submit.
+  for (const form of document.querySelectorAll<HTMLFormElement>("form[data-confirm]")) {
+    form.addEventListener("submit", (event) => {
+      if (!window.confirm(form.dataset.confirm ?? "Are you sure?")) event.preventDefault();
     });
   }
   pages[document.body.dataset.page ?? ""]?.();

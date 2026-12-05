@@ -99,6 +99,14 @@ describe("origin checks", () => {
       }),
     );
     expect(sameSite.status).toBe(200);
+    // A form post from a page with a strict referrer policy: Origin is "null".
+    const nullOrigin = await app.fetch(
+      new Request(new URL("/test/mutate", ORIGIN), {
+        method: "POST",
+        headers: { origin: "null", "sec-fetch-site": "same-origin" },
+      }),
+    );
+    expect(nullOrigin.status).toBe(200);
   });
 });
 

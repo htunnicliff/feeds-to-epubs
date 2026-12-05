@@ -3,7 +3,10 @@ import type { Db } from "./db/db.ts";
 import { HttpError, json, text } from "./http/body.ts";
 import { Router, type RequestInfo } from "./http/router.ts";
 import { applySecurityHeaders, isSameOrigin, RateLimiter } from "./http/security.ts";
+import { Repo } from "./core/repo.ts";
 import type { Logger } from "./log.ts";
+import type { Registry } from "./plugins/registry.ts";
+import type { SecretStore } from "./plugins/secrets.ts";
 import type { WebAssets } from "./web/assets.ts";
 import { registerPages } from "./web/pages.ts";
 
@@ -13,6 +16,8 @@ export interface AppDeps {
   log: Logger;
   publicUrl: URL;
   assets: WebAssets;
+  registry: Registry;
+  secrets: SecretStore;
 }
 
 export interface App {
@@ -45,7 +50,7 @@ export function createApp(deps: AppDeps): App {
     return deps.auth.handler(req);
   }
 
-  registerPages(router, { ...deps, limiter: new RateLimiter() });
+  registerPages(router, { ...deps, limiter: new RateLimiter(), repo: new Repo(deps.db) });
 
   async function handle(req: Request, info: RequestInfo): Promise<Response> {
     const url = new URL(req.url);

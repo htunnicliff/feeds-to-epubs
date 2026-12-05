@@ -88,3 +88,11 @@ export function text(body: string, status = 200): Response {
 export function redirect(location: string, status = 303): Response {
   return new Response(null, { status, headers: { location } });
 }
+
+/** Read a urlencoded form as URLSearchParams (keeps repeated keys and order). */
+export async function readParams(req: Request, limit?: number): Promise<URLSearchParams> {
+  const type = req.headers.get("content-type") ?? "";
+  if (!type.startsWith("application/x-www-form-urlencoded"))
+    throw new HttpError(415, "Expected a form submission");
+  return new URLSearchParams(await readText(req, limit));
+}

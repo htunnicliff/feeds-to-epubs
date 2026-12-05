@@ -40,6 +40,8 @@ export function renderPage(assets: WebAssets, opts: PageOptions): Response {
           ${
             opts.user
               ? html`<nav>
+                  <a href="/editions">Editions</a>
+                  <a href="/sources">Sources</a>
                   ${opts.user.role === "admin" ? html`<a href="/admin">Admin</a>` : null}
                   <a href="/account">Account</a>
                   <button type="button" class="link" data-action="sign-out">Sign out</button>

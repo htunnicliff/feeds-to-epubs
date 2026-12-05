@@ -1,4 +1,10 @@
+import { randomBytes } from "node:crypto";
 import { createApp } from "../src/app.ts";
+import { Repo } from "../src/core/repo.ts";
+import { createRegistry } from "../src/plugins/registry.ts";
+import { SecretStore } from "../src/plugins/secrets.ts";
+import type { AnyPlugin } from "../src/plugins/types.ts";
+import { fakePlugins } from "./fixtures/plugins.ts";
 import { type AuthDeps, createAuth, migrateAuth } from "../src/auth/auth.ts";
 import { openDb } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
@@ -11,21 +17,25 @@ export const publicUrl = new URL(ORIGIN);
 export const SECRET = "test-secret-0123456789-abcdefghijklmnopqrstuvwxyz";
 
 /** A fully migrated in-memory app, as main.ts builds it. */
-export async function makeTestApp(opts: { log?: Logger } = {}) {
+export async function makeTestApp(opts: { log?: Logger; plugins?: readonly AnyPlugin[] } = {}) {
   const db = openDb(":memory:");
   const log = opts.log ?? silentLogger;
   const authDeps: AuthDeps = { db, publicUrl, secret: SECRET, log };
   await migrateAuth(authDeps);
   migrate(db);
   const auth = createAuth(authDeps);
+  const registry = createRegistry(opts.plugins ?? fakePlugins);
+  const secrets = new SecretStore(db, [randomBytes(32)]);
   const app = createApp({
     db,
     auth,
     log,
     publicUrl,
     assets: staticAssets(["/assets/app-test.js"], ["/assets/app-test.css"]),
+    registry,
+    secrets,
   });
-  return { db, auth, app, authDeps };
+  return { db, auth, app, authDeps, registry, secrets, repo: new Repo(db) };
 }
 
 export function get(path: string, headers: Record<string, string> = {}): Request {

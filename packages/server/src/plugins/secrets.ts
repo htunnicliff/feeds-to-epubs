@@ -212,3 +212,11 @@ export function scopedKv(db: Db, scope: string): PluginKv {
     },
   };
 }
+
+/** The kv scope for a plugin instance (a source or an edition's delivery). */
+export const kvScope = (pluginId: string, instanceId: string) => `${pluginId}:${instanceId}`;
+
+/** Remove everything stored for a scope (when its instance is deleted). */
+export function clearKv(db: Db, scope: string): void {
+  db.prepare("DELETE FROM plugin_kv WHERE scope = ?").run(scope);
+}

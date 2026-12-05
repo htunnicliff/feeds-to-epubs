@@ -21,7 +21,9 @@ export const DEV_CSP = CSP.replace("style-src 'self'", "style-src 'self' 'unsafe
 export function applySecurityHeaders(headers: Headers, secure: boolean): void {
   if (!headers.has("content-security-policy")) headers.set("content-security-policy", CSP);
   headers.set("x-content-type-options", "nosniff");
-  headers.set("referrer-policy", "no-referrer");
+  // same-origin rather than no-referrer: with no-referrer, browsers send
+  // `Origin: null` on form posts, which the origin check would refuse.
+  headers.set("referrer-policy", "same-origin");
   headers.set("x-frame-options", "DENY");
   headers.set("cross-origin-opener-policy", "same-origin");
   headers.set("cross-origin-resource-policy", "same-origin");
@@ -39,7 +41,9 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 export function isSameOrigin(req: Request, origin: string): boolean {
   if (SAFE_METHODS.has(req.method)) return true;
   const reqOrigin = req.headers.get("origin");
-  if (reqOrigin) return reqOrigin === origin;
+  if (reqOrigin && reqOrigin !== "null") return reqOrigin === origin;
+  // No usable Origin (absent, or "null" from a privacy setting): trust the
+  // browser's own Sec-Fetch-Site, which pages can't forge.
   return req.headers.get("sec-fetch-site") === "same-origin";
 }
 

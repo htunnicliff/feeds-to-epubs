@@ -4,6 +4,8 @@ import type { Router } from "../http/router.ts";
 import { type RateLimitRule, tooManyRequests } from "../http/security.ts";
 import { currentSession, type PagesDeps } from "./context.ts";
 import { registerAdminPages } from "./admin.ts";
+import { describeTrigger, registerEditionPages } from "./editions.ts";
+import { registerSourcePages } from "./sources.ts";
 import { html } from "./html.ts";
 import { formatDate, type PageUser, renderPage } from "./layout.ts";
 
@@ -61,6 +63,8 @@ export function describeAgent(ua: string | null): string {
 export function registerPages(router: Router, deps: PagesDeps): void {
   const { db, auth, assets } = deps;
   registerAdminPages(router, deps);
+  registerSourcePages(router, deps);
+  registerEditionPages(router, deps);
 
   router.get(
     "/assets/:name",
@@ -71,12 +75,30 @@ export function registerPages(router: Router, deps: PagesDeps): void {
     const session = await currentSession(auth, req);
     if (!session) return redirect("/sign-in");
     const user: PageUser = session.user;
+    const editions = deps.repo.listEditions(user.id);
     return renderPage(assets, {
       title: "Home",
       page: "home",
       user,
       body: html`<h1>Hello, ${user.name}</h1>
-        <p>Your editions will appear here.</p>`,
+        ${
+          editions.length === 0
+            ? html`<p>
+                To get started, <a href="/sources">add a source</a> for your newsletters, then
+                <a href="/editions">create an edition</a> to collect them into an EPUB.
+              </p>`
+            : html`<h2>Your editions</h2>
+                <ul class="items">
+                  ${editions.map(
+                    (e) =>
+                      html`<li>
+                        <a href="/editions/${e.id}"><strong>${e.name}</strong></a>
+                        ${e.enabled ? null : html` <span class="badge">paused</span>`}
+                        <p class="muted">${describeTrigger(e)}</p>
+                      </li>`,
+                  )}
+                </ul>`
+        }`,
     });
   });
 

@@ -1,3 +1,4 @@
+import { schemaFields } from "../web/forms.ts";
 import type { AnyPlugin, DeliveryPlugin, SourcePlugin, TransformPlugin } from "./types.ts";
 
 /**
@@ -36,8 +37,18 @@ export function validatePlugins(list: readonly AnyPlugin[]): void {
     const method = required[p.kind];
     if (typeof (p as unknown as Record<string, unknown>)[method] !== "function")
       throw new Error(`Plugin "${p.id}" (${p.kind}) must implement ${method}()`);
-    if (p.kind !== "transform" && typeof p.config?.safeParse !== "function")
-      throw new Error(`Plugin "${p.id}" needs a zod config schema`);
+    if (p.kind !== "transform") {
+      if (typeof p.config?.safeParse !== "function")
+        throw new Error(`Plugin "${p.id}" needs a zod config schema`);
+      try {
+        schemaFields(p.config);
+      } catch (error) {
+        throw new Error(
+          `Plugin "${p.id}" config can't be shown as a form: ${(error as Error).message}`,
+          { cause: error },
+        );
+      }
+    }
   }
 }
 
