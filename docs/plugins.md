@@ -72,3 +72,33 @@ Throw `RetryableError` for failures worth retrying (network, 5xx, rate limits) a
 ## Config forms
 
 The source and edition pages build their forms from the plugin's zod schema. Supported field types are strings, numbers, booleans, enums and arrays of strings. Use `.describe()` for the field label's help text, and `.default()` for defaults. The same schema validates submissions on the server.
+
+## Contract tests
+
+Every plugin in the registry needs `packages/server/test/plugins/<id>.test.ts`; a test fails CI otherwise. The kit in `packages/server/test/kit/plugin-kit.ts` makes that a few lines:
+
+```ts
+import { describeSourceContract } from "../kit/plugin-kit.ts";
+import { exampleFeed } from "../../src/plugins/sources/example-feed.ts";
+
+describeSourceContract(exampleFeed, {
+  config: { url: "https://example.com/feed.json" },
+  secrets: { apiToken: "test" },
+  fixtures: {
+    "https://example.com/feed.json": { body: feedJson, contentType: "application/json" },
+  },
+  emptyFixtures: {
+    "https://example.com/feed.json": { body: "[]", contentType: "application/json" },
+  },
+});
+```
+
+The kit runs the plugin against a fake `ctx`: requests are answered from fixtures (a request without one fails the test, so nothing reaches the network), and `kv` and `secrets` live in memory. It checks that:
+
+- only hosts on the plugin's allowlist are contacted;
+- items have the right shape, unique ids within a pull, and the same ids on every pull;
+- pulling again with the returned cursor doesn't repeat items (pass `cursorSkipsSeen: false` if your cursor works differently);
+- an empty result is an empty list, not an error;
+- an aborted `ctx.signal` makes the call reject.
+
+`describeTransformContract` and `describeDeliveryContract` do the same for the other kinds (a transform must keep the item's id). For plugin-specific behavior, use `fakeCtx()` directly: it returns the `ctx` plus the recorded `requests`.
