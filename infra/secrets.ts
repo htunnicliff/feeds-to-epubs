@@ -18,8 +18,9 @@ export interface AppSecrets {
   pluginMasterKey: pulumi.Output<string>;
 }
 
+const bytes = (name: string) => new random.RandomBytes(name, { length: 32 });
+
 export function createSecrets(): AppSecrets {
-  const bytes = (name: string) => new random.RandomBytes(name, { length: 32 });
   // RandomBytes marks base64/hex as secret outputs, so they're encrypted in state.
   return {
     tunnelSecret: bytes("tunnel-secret").base64,
