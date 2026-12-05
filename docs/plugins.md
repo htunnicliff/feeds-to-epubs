@@ -102,3 +102,19 @@ The kit runs the plugin against a fake `ctx`: requests are answered from fixture
 - an aborted `ctx.signal` makes the call reject.
 
 `describeTransformContract` and `describeDeliveryContract` do the same for the other kinds (a transform must keep the item's id). For plugin-specific behavior, use `fakeCtx()` directly: it returns the `ctx` plus the recorded `requests`.
+
+## Plugins with their own HTTP client
+
+Some protocols come with a client library that fetches by itself. The JMAP plugins use [`json-meta-client`](https://json-meta-client.dev), which has no option for a custom `fetch`, so their requests can't go through `ctx.http`. `src/lib/jmap.ts` keeps the same rules another way:
+
+- A `beforeFetch` and `beforeEventSourceConnect` hook calls `assertUrlAllowed` on every URL, including the API, download, upload and event-source URLs the session hands out. The URL must be https, on the plugin's host list, and resolve only to public addresses.
+- The client is disposed when `ctx.signal` aborts.
+- `mapJmapError` turns library errors into `RetryableError` or `PermanentError`. A refused host is permanent.
+
+Such a plugin takes an optional `resolver` through a factory (for example `createJmapMailboxSource({ resolver })`) so tests never touch DNS. Its tests install `test/support/jmap-server.ts`, an in-memory JMAP server, with `vi.stubGlobal("fetch", server.fetch)`, and pass empty `fixtures` to the contract kit.
+
+## Built-in plugins
+
+| id             | kind   | what it does                                                                                                                                                                                                                                                                                                                            |
+| -------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `jmap-mailbox` | source | Turns emails in a mailbox (a Newsletters folder, say) into articles, with inline `cid:` images. Needs a read-only JMAP API token (on Fastmail: Settings → Privacy & Security → API tokens, with Email read access). New mail triggers a pull through JMAP push. Can move delivered emails to another mailbox, which needs write access. |

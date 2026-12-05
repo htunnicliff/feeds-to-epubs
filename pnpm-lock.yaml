@@ -207,6 +207,9 @@ catalogs:
     better-auth:
       specifier: ^1.7.29
       version: 1.7.29
+    json-meta-client:
+      specifier: ^1.0.2
+      version: 1.0.2
     parse5:
       specifier: ^8.1.1
       version: 8.1.1
@@ -267,6 +270,9 @@ importers:
       better-auth:
         specifier: 'catalog:'
         version: 1.7.29(@opentelemetry/api@1.9.1)(vitest@5.1.1)
+      json-meta-client:
+        specifier: 'catalog:'
+        version: 1.0.2
       parse5:
         specifier: 'catalog:'
         version: 8.1.1
@@ -1605,6 +1611,10 @@ packages:
   js-yaml@4.3.2:
     resolution: {integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==}
     hasBin: true
+
+  json-meta-client@1.0.2:
+    resolution: {integrity: sha512-BDTKKLMU+6DPMJRccAFJzqaQywlseTznfP/4VgbyP5oVI+qIgBmzVGWJLz1vXYLv+bjwTa63hJsU4cVc8rhc0g==}
+    engines: {node: '>=22'}
 
   kysely@0.29.9:
     resolution: {integrity: sha512-K48ErswC3MlIcBqR0pYIIEl+n9rIgwxgzaM1FxKHMXn7egxr1NHj7bCeF98mXl9A3/QoL5I7mo5S/mLXgeDgGA==}
@@ -3057,6 +3067,8 @@ snapshots:
   js-yaml@4.3.2:
     dependencies:
       argparse: 2.0.1
+
+  json-meta-client@1.0.2: {}
 
   kysely@0.29.9: {}
 
