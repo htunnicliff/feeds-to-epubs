@@ -33,3 +33,9 @@ Git hooks are installed by `vp config` (run automatically after `vp install`); t
 ### Supply-chain settings
 
 `pnpm-workspace.yaml` sets `minimumReleaseAge` (3 days) so freshly published versions aren't installed, and `strictDepBuilds` with an empty `allowBuilds` list so no dependency lifecycle scripts run. To allow one, add it to `allowBuilds` deliberately.
+
+## CI
+
+`.github/workflows/ci.yml` runs on pull requests and pushes to `main`: `vp check`, `vp test`, `vp run build` and `vp pm audit --level high`, with the frozen lockfile and the Vite Task cache restored between runs. Third-party actions are pinned by commit SHA and the workflow token is read-only.
+
+Renovate (`renovate.json`) waits 3 days after a release, groups minor and patch updates, and updates Vite+ in its own PR.
