@@ -213,6 +213,9 @@ catalogs:
     vite-plus:
       specifier: 1.8.0
       version: 1.8.0
+    zod:
+      specifier: ^4.6.7
+      version: 4.6.7
 
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@8.3.8001
@@ -255,6 +258,9 @@ importers:
       better-auth:
         specifier: 'catalog:'
         version: 1.7.29(@opentelemetry/api@1.9.1)(vitest@5.1.1)
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

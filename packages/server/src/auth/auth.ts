@@ -4,6 +4,7 @@ import { getMigrations } from "better-auth/db/migration";
 import { admin } from "better-auth/plugins";
 import type { Db } from "../db/db.ts";
 import type { Logger } from "../log.ts";
+import { invitesPlugin } from "./invites.ts";
 
 export interface AuthDeps {
   db: Db;
@@ -58,7 +59,7 @@ export function authOptions({ db, publicUrl, secret, log, appName = "Feeds to EP
         else log.info(`better-auth: ${message}`, fields);
       },
     },
-    plugins: [admin({ defaultRole: "user", adminRoles: ["admin"] })],
+    plugins: [admin({ defaultRole: "user", adminRoles: ["admin"] }), invitesPlugin(db, publicUrl)],
   } satisfies BetterAuthOptions;
 }
 

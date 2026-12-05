@@ -36,3 +36,28 @@ export function post(path: string, body: unknown, headers: Record<string, string
     },
   });
 }
+
+/** Create a user and a session for it; returns the Cookie header to send. */
+export async function signInAs(
+  auth: Awaited<ReturnType<typeof makeTestApp>>["auth"],
+  user: { email: string; name?: string; role?: "user" | "admin" },
+) {
+  const { makeSignature } = await import("better-auth/crypto");
+  const ctx = await auth.$context;
+  const created = await ctx.internalAdapter.createUser(
+    {
+      email: user.email,
+      name: user.name ?? user.email,
+      emailVerified: false,
+      role: user.role ?? "user",
+    },
+    { method: "test" },
+  );
+  const session = await ctx.internalAdapter.createSession(created.id);
+  const signed = `${session.token}.${await makeSignature(session.token, SECRET)}`;
+  return {
+    user: created,
+    session,
+    cookie: `__Secure-f2e.session_token=${encodeURIComponent(signed)}`,
+  };
+}
