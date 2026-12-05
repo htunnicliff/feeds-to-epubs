@@ -1,0 +1,146 @@
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, test } from "vite-plus/test";
+import { imageRefs, sanitizeHtml } from "../src/core/sanitize.ts";
+import { assertWellFormedXml } from "./support/xml.ts";
+
+const fixtureDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/newsletters");
+const embedAll = (ref: string) => `images/${encodeURIComponent(ref).slice(0, 20)}.png`;
+
+describe("sanitizer: removes what doesn't belong in a book", () => {
+  test.each([
+    ["script", `<p>a</p><script>alert(1)</script>`, "<p>a</p>"],
+    ["style element", `<style>p{}</style><p>a</p>`, "<p>a</p>"],
+    ["iframe", `<iframe src="https://x.example"></iframe><p>a</p>`, "<p>a</p>"],
+    ["form", `<form><input name="e"><button>Go</button></form><p>a</p>`, "<p>a</p>"],
+    ["svg with script", `<svg><script>alert(1)</script></svg><p>a</p>`, "<p>a</p>"],
+    [
+      "event handlers and style attributes",
+      `<p onclick="x()" style="color:red" class="c">a</p>`,
+      "<p>a</p>",
+    ],
+    [
+      "unknown elements, keeping their text",
+      `<custom-thing x="1">hi <b>there</b></custom-thing>`,
+      "hi <b>there</b>",
+    ],
+  ])("%s", (_name, input, expected) => {
+    expect(sanitizeHtml(input)).toBe(expected);
+  });
+
+  test.each([
+    `<a href="javascript:alert(1)">x</a>`,
+    `<a href="JaVaScRiPt:alert(1)">x</a>`,
+    `<a href="java&#x09;script:alert(1)">x</a>`,
+    `<a href=" javascript:alert(1)">x</a>`,
+    `<a href="data:text/html,<script>alert(1)</script>">x</a>`,
+    `<a href="vbscript:x">x</a>`,
+  ])("drops a dangerous href: %s", (input) => {
+    expect(sanitizeHtml(input)).toBe("<a>x</a>");
+  });
+
+  test("keeps http(s) and mailto links, resolving relative ones", () => {
+    expect(
+      sanitizeHtml(`<a href="/post">p</a> <a href="mailto:a@b.c">m</a>`, {
+        baseUrl: "https://ex.com/x/",
+      }),
+    ).toBe(`<a href="https://ex.com/post">p</a> <a href="mailto:a@b.c">m</a>`);
+  });
+
+  test("removes characters XML can't hold", () => {
+    expect(sanitizeHtml("<p>a\u0001b￾c</p>")).toBe("<p>abc</p>");
+  });
+});
+
+describe("sanitizer: images", () => {
+  test("embedded images point at EPUB paths; others fall back to alt text", () => {
+    const out = sanitizeHtml(
+      `<img src="https://cdn.ex.com/a.png" alt="A" width="300" height="x"><img src="https://cdn.ex.com/b.png" alt="B">`,
+      { resolveImage: (ref) => (ref.endsWith("a.png") ? "images/a.png" : null) },
+    );
+    expect(out).toBe(`<img src="images/a.png" alt="A" width="300"/>[B]`);
+  });
+
+  test.each([
+    `<img src="https://ex.com/p.gif" width="1" height="1">`,
+    `<img src="https://ex.com/p.gif" style="display:none">`,
+    `<img src="https://ex.com/p.gif" style="width:0px">`,
+    `<img src="https://open.list-manage.com/track/open.php?u=1">`,
+    `<img src="https://ct.sendgrid.net/wf/open?upn=abc">`,
+    `<img src="javascript:alert(1)">`,
+  ])("drops tracking pixels and bad sources: %s", (input) => {
+    expect(sanitizeHtml(input, { resolveImage: embedAll })).toBe("");
+  });
+
+  test("cid: images from email are kept for the resolver", () => {
+    expect(
+      sanitizeHtml(`<img src="cid:photo1@ex.com" alt="P">`, { resolveImage: () => "images/p.jpg" }),
+    ).toBe(`<img src="images/p.jpg" alt="P"/>`);
+  });
+
+  test("imageRefs lists embeddable images and skips pixels", () => {
+    const html = readFileSync(path.join(fixtureDir, "layout-table.html"), "utf8");
+    expect(imageRefs(html)).toEqual(["https://cdn.example.com/logo.png", "cid:photo1@example.com"]);
+  });
+});
+
+describe("sanitizer: structure", () => {
+  test("layout tables are flattened; data tables are kept", () => {
+    const out = sanitizeHtml(
+      `<table role="presentation"><tr><td><p>Intro</p></td></tr></table>` +
+        `<table><tr><th>Plant</th><th>Days</th></tr><tr><td>Radish</td><td>25</td></tr></table>`,
+    );
+    expect(out).toBe(
+      "<div><p>Intro</p></div><table><tbody><tr><th>Plant</th><th>Days</th></tr><tr><td>Radish</td><td>25</td></tr></tbody></table>",
+    );
+  });
+
+  test("content-model repairs: blocks inside phrasing, stray list items", () => {
+    expect(sanitizeHtml("<b><p>x</p></b>")).toBe("<p>x</p>");
+    expect(sanitizeHtml("<h2><div>t</div></h2>")).toBe("<div><div>t</div></div>");
+    expect(sanitizeHtml("<div><li>a</li><li>b</li></div>")).toBe(
+      "<div><ul><li>a</li><li>b</li></ul></div>",
+    );
+  });
+
+  test("legacy tags become safe equivalents", () => {
+    expect(sanitizeHtml(`<center><font color="red">x</font></center>`)).toBe(
+      "<div><span>x</span></div>",
+    );
+  });
+});
+
+describe("sanitizer: real-world newsletters", () => {
+  const files = readdirSync(fixtureDir).filter((f) => f.endsWith(".html"));
+  test.each(files)("%s produces well-formed XHTML with nothing executable", (file) => {
+    const html = readFileSync(path.join(fixtureDir, file), "utf8");
+    const out = sanitizeHtml(html, { resolveImage: embedAll, baseUrl: "https://example.com/" });
+    assertWellFormedXml(`<body>${out}</body>`);
+    expect(out).not.toMatch(/<script|<style|<iframe|<form|<input|\son\w+=|javascript:|style=/i);
+    expect(out.length).toBeGreaterThan(50);
+  });
+
+  test("the layout-table newsletter keeps its content and loses its scaffolding", () => {
+    const html = readFileSync(path.join(fixtureDir, "layout-table.html"), "utf8");
+    const out = sanitizeHtml(html, { resolveImage: embedAll });
+    expect(out).toContain("<h1>This week in <span>gardening</span></h1>");
+    expect(out).toContain(`<a href="https://example.com/post?utm_source=x">the full post</a>`);
+    expect(out).toContain("<a>this sneaky link</a>");
+    expect(out).toContain("<li>Basil &lt;3</li>");
+    expect(out).toContain("<th>Plant</th>");
+    expect(out).not.toContain("list-manage.com/track");
+    expect(out).not.toContain("Weekly Digest</title>");
+  });
+});
+
+describe("the test's XML checker", () => {
+  test("catches malformed output", () => {
+    expect(() => assertWellFormedXml("<p>a<b>c</p></b>")).toThrow();
+    expect(() => assertWellFormedXml("<p>a & b</p>")).toThrow(/&/);
+    expect(() => assertWellFormedXml("<p>a < b</p>")).toThrow(/</);
+    expect(() => assertWellFormedXml("<p>")).toThrow(/Unclosed/);
+    expect(() => assertWellFormedXml(`<p a="1" a="2"/>`)).toThrow(/Duplicate/);
+    expect(() => assertWellFormedXml(`<p>a &amp; <br/> &#160;</p>`)).not.toThrow();
+  });
+});
