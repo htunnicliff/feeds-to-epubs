@@ -55,7 +55,8 @@ For local development, `compose.dev.yaml` builds the image, publishes `127.0.0.1
 mkdir -p secrets/dev
 openssl rand -base64 32 > secrets/dev/better_auth_secret
 openssl rand -hex 32 > secrets/dev/plugin_master_key
-docker compose -f compose.yaml -f compose.dev.yaml up --build
+IMAGE=feeds-to-epubs:dev PUBLIC_URL=http://localhost:3000 \
+  docker compose -f compose.yaml -f compose.dev.yaml up --build
 ```
 
 CI builds the image natively on an arm64 runner and checks that it runs read-only and becomes healthy.

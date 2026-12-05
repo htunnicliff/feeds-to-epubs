@@ -1,4 +1,6 @@
-# Local development: `docker compose -f compose.yaml -f compose.dev.yaml up --build`
+# Local development (see README):
+#   IMAGE=feeds-to-epubs:dev PUBLIC_URL=http://localhost:3000 \
+#     docker compose -f compose.yaml -f compose.dev.yaml up --build
 # Builds the image locally, publishes the app on localhost:3000, and skips cloudflared.
 services:
   app:
