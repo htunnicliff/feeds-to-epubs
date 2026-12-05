@@ -3,6 +3,7 @@ import { type AuthDeps, createAuth, migrateAuth } from "../src/auth/auth.ts";
 import { openDb } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
 import { type Logger, silentLogger } from "../src/log.ts";
+import type { CookieJar, VirtualAuthenticator } from "./webauthn.ts";
 
 export const ORIGIN = "https://feeds.example.com";
 export const publicUrl = new URL(ORIGIN);
@@ -60,4 +61,70 @@ export async function signInAs(
     session,
     cookie: `__Secure-f2e.session_token=${encodeURIComponent(signed)}`,
   };
+}
+
+type TestApp = Awaited<ReturnType<typeof makeTestApp>>["app"];
+
+/** Run a passkey registration ceremony through the HTTP API. */
+export async function registerPasskey(
+  app: TestApp,
+  authenticator: VirtualAuthenticator,
+  jar: CookieJar,
+  opts: { context?: unknown; uv?: boolean; origin?: string; createSession?: boolean } = {},
+) {
+  const query =
+    opts.context === undefined
+      ? ""
+      : `?context=${encodeURIComponent(typeof opts.context === "string" ? opts.context : JSON.stringify(opts.context))}`;
+  const optionsRes = await app.fetch(
+    get(`/api/auth/passkey/generate-register-options${query}`, { cookie: jar.header() }),
+  );
+  jar.store(optionsRes);
+  if (optionsRes.status !== 200)
+    return {
+      status: optionsRes.status,
+      body: await optionsRes.json().catch(() => null),
+      stage: "options" as const,
+    };
+  const options = (await optionsRes.json()) as {
+    challenge: string;
+    rp: { id?: string };
+    user: { id: string };
+  };
+  const response = authenticator.create(options, { uv: opts.uv, origin: opts.origin });
+  const verifyRes = await app.fetch(
+    post(
+      "/api/auth/passkey/verify-registration",
+      { response, createSession: opts.createSession ?? true },
+      { cookie: jar.header() },
+    ),
+  );
+  jar.store(verifyRes);
+  return {
+    status: verifyRes.status,
+    body: await verifyRes.json().catch(() => null),
+    stage: "verify" as const,
+  };
+}
+
+/** Run a passkey sign-in ceremony through the HTTP API. */
+export async function signInWithPasskey(
+  app: TestApp,
+  authenticator: VirtualAuthenticator,
+  jar: CookieJar,
+) {
+  const optionsRes = await app.fetch(
+    get("/api/auth/passkey/generate-authenticate-options", { cookie: jar.header() }),
+  );
+  jar.store(optionsRes);
+  const options = (await optionsRes.json()) as { challenge: string };
+  const res = await app.fetch(
+    post(
+      "/api/auth/passkey/verify-authentication",
+      { response: authenticator.get(options) },
+      { cookie: jar.header() },
+    ),
+  );
+  jar.store(res);
+  return { status: res.status, body: await res.json().catch(() => null) };
 }

@@ -9,6 +9,7 @@
     "cli": "node src/cli.ts"
   },
   "dependencies": {
+    "@better-auth/passkey": "catalog:",
     "better-auth": "catalog:",
     "zod": "catalog:"
   },

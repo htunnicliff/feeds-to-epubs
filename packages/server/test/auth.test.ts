@@ -50,6 +50,10 @@ describe("Better Auth on node:sqlite", () => {
     expect(PUBLIC_AUTH_ROUTES.map(([m, p]) => `${m} ${p}`)).toEqual([
       "GET /api/auth/get-session",
       "POST /api/auth/sign-out",
+      "GET /api/auth/passkey/generate-authenticate-options",
+      "POST /api/auth/passkey/verify-authentication",
+      "GET /api/auth/passkey/generate-register-options",
+      "POST /api/auth/passkey/verify-registration",
     ]);
   });
 });

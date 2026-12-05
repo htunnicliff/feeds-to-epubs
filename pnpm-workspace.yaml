@@ -5,6 +5,7 @@ packages:
 catalogMode: prefer
 
 catalog:
+  "@better-auth/passkey": ^1.7.29
   "@pulumi/cloudflare": ^6.24.0
   "@pulumi/command": ^1.3.0
   "@pulumi/docker-build": ^0.0.23

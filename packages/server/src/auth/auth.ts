@@ -1,10 +1,33 @@
 import { randomUUID } from "node:crypto";
+import { passkey } from "@better-auth/passkey";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { APIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
 import { admin } from "better-auth/plugins";
 import type { Db } from "../db/db.ts";
+import * as z from "zod";
 import type { Logger } from "../log.ts";
-import { invitesPlugin } from "./invites.ts";
+import { consumeInvite, findLiveInvite, invitesPlugin, setInviteUsedBy } from "./invites.ts";
+
+/**
+ * What the browser passes as the passkey plugin's `context` when redeeming
+ * an invite: the token, plus name/email for a new account.
+ */
+export const RegistrationContext = z.object({
+  token: z.string().min(20).max(200),
+  name: z.string().trim().min(1).max(100).optional(),
+  email: z.email().max(254).optional(),
+});
+export type RegistrationContext = z.infer<typeof RegistrationContext>;
+
+function parseContext(raw: string | null | undefined): RegistrationContext {
+  if (!raw) throw new APIError("BAD_REQUEST", { message: "An invite is required" });
+  try {
+    return RegistrationContext.parse(JSON.parse(raw));
+  } catch {
+    throw new APIError("BAD_REQUEST", { message: "Invalid invite" });
+  }
+}
 
 export interface AuthDeps {
   db: Db;
@@ -38,6 +61,12 @@ export function authOptions({ db, publicUrl, secret, log, appName = "Feeds to EP
       storage: "database",
       window: 60,
       max: 60,
+      customRules: {
+        "/passkey/generate-authenticate-options": { window: 60, max: 20 },
+        "/passkey/verify-authentication": { window: 60, max: 10 },
+        "/passkey/generate-register-options": { window: 60, max: 10 },
+        "/passkey/verify-registration": { window: 60, max: 10 },
+      },
     },
     advanced: {
       // Secure cookies get Better Auth's `__Secure-` prefix. Better Auth can't
@@ -59,7 +88,92 @@ export function authOptions({ db, publicUrl, secret, log, appName = "Feeds to EP
         else log.info(`better-auth: ${message}`, fields);
       },
     },
-    plugins: [admin({ defaultRole: "user", adminRoles: ["admin"] }), invitesPlugin(db, publicUrl)],
+    plugins: [
+      admin({ defaultRole: "user", adminRoles: ["admin"] }),
+      passkey({
+        rpID: publicUrl.hostname,
+        rpName: appName,
+        origin: publicUrl.origin,
+        authenticatorSelection: { userVerification: "required", residentKey: "required" },
+        registration: {
+          requireSession: false,
+          // Runs when the browser asks for registration options. Validates
+          // the invite without consuming it; nothing is written yet.
+          resolveUser: async ({ ctx, context }) => {
+            const input = parseContext(context);
+            const invite = findLiveInvite(db, input.token);
+            if (!invite)
+              throw new APIError("BAD_REQUEST", {
+                message: "This invite is invalid or has expired",
+              });
+            if (invite.purpose === "recover") {
+              const user = await ctx.context.internalAdapter.findUserById(invite.userId!);
+              if (!user)
+                throw new APIError("BAD_REQUEST", {
+                  message: "This invite is invalid or has expired",
+                });
+              return { id: user.id, name: user.email, displayName: user.name };
+            }
+            const email = (invite.email ?? input.email)?.toLowerCase();
+            if (!email || !input.name)
+              throw new APIError("BAD_REQUEST", { message: "Name and email are required" });
+            if (await ctx.context.internalAdapter.findUserByEmail(email)) {
+              throw new APIError("BAD_REQUEST", {
+                message: "An account with that email already exists",
+              });
+            }
+            // Placeholder id: the real user is created after verification.
+            return { id: `pending:${invite.id}`, name: email, displayName: input.name };
+          },
+          // Runs after the authenticator response verifies, inside the same
+          // transaction that stores the passkey (with createSession: true).
+          // Consumes the invite atomically and creates or resolves the user.
+          afterVerification: async ({ ctx, user, context }) => {
+            if (!context) {
+              // Session path: a signed-in user adding a passkey.
+              if (user.id.startsWith("pending:"))
+                throw new APIError("BAD_REQUEST", { message: "An invite is required" });
+              return { userId: user.id };
+            }
+            const input = parseContext(context);
+            const live = findLiveInvite(db, input.token);
+            if (!live)
+              throw new APIError("BAD_REQUEST", {
+                message: "This invite is invalid or has expired",
+              });
+            if (live.purpose === "recover") {
+              const used = consumeInvite(db, input.token, {
+                purpose: "recover",
+                usedBy: live.userId,
+              });
+              if (!used || used.userId !== user.id)
+                throw new APIError("BAD_REQUEST", { message: "This invite has already been used" });
+              return { userId: used.userId };
+            }
+            const used = consumeInvite(db, input.token, { purpose: "signup", usedBy: null });
+            if (!used || user.id !== `pending:${used.id}`)
+              throw new APIError("BAD_REQUEST", { message: "This invite has already been used" });
+            const created = await ctx.context.internalAdapter.createUser(
+              {
+                email: user.name,
+                name: user.displayName ?? user.name,
+                emailVerified: false,
+                role: used.role,
+              },
+              { method: "passkey-invite" },
+            );
+            setInviteUsedBy(db, used.id, created.id);
+            log.info("user created from invite", {
+              userId: created.id,
+              inviteId: used.id,
+              role: used.role,
+            });
+            return { userId: created.id };
+          },
+        },
+      }),
+      invitesPlugin(db, publicUrl),
+    ],
   } satisfies BetterAuthOptions;
 }
 
@@ -83,6 +197,10 @@ export async function migrateAuth(deps: AuthDeps): Promise<void> {
 export const PUBLIC_AUTH_ROUTES: ReadonlyArray<readonly [method: string, path: string]> = [
   ["GET", "/api/auth/get-session"],
   ["POST", "/api/auth/sign-out"],
+  ["GET", "/api/auth/passkey/generate-authenticate-options"],
+  ["POST", "/api/auth/passkey/verify-authentication"],
+  ["GET", "/api/auth/passkey/generate-register-options"],
+  ["POST", "/api/auth/passkey/verify-registration"],
 ];
 
 export function isPublicAuthRoute(method: string, pathname: string): boolean {
