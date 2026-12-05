@@ -46,7 +46,7 @@ describe("responses", () => {
 
   test("handler errors become 500 without leaking details", async () => {
     const lines: string[] = [];
-    const { db, auth, registry, secrets } = await makeApp();
+    const { db, auth, registry, secrets, dataDir } = await makeApp();
     const app = createApp({
       registry,
       secrets,
@@ -55,6 +55,7 @@ describe("responses", () => {
       log: createLogger({ write: (l) => lines.push(l) }),
       publicUrl,
       assets: staticAssets(),
+      dataDir,
     });
     app.router.get("/boom", () => {
       throw new Error("secret detail");

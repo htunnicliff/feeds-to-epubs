@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createApp } from "../src/app.ts";
 import { Repo } from "../src/core/repo.ts";
 import { createRegistry } from "../src/plugins/registry.ts";
@@ -19,6 +22,7 @@ export const SECRET = "test-secret-0123456789-abcdefghijklmnopqrstuvwxyz";
 /** A fully migrated in-memory app, as main.ts builds it. */
 export async function makeTestApp(opts: { log?: Logger; plugins?: readonly AnyPlugin[] } = {}) {
   const db = openDb(":memory:");
+  const dataDir = await mkdtemp(join(tmpdir(), "f2e-data-"));
   const log = opts.log ?? silentLogger;
   const authDeps: AuthDeps = { db, publicUrl, secret: SECRET, log };
   await migrateAuth(authDeps);
@@ -34,8 +38,9 @@ export async function makeTestApp(opts: { log?: Logger; plugins?: readonly AnyPl
     assets: staticAssets(["/assets/app-test.js"], ["/assets/app-test.css"]),
     registry,
     secrets,
+    dataDir,
   });
-  return { db, auth, app, authDeps, registry, secrets, repo: new Repo(db) };
+  return { db, auth, app, authDeps, registry, secrets, repo: new Repo(db), dataDir };
 }
 
 export function get(path: string, headers: Record<string, string> = {}): Request {

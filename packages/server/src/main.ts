@@ -37,7 +37,16 @@ if (rotated.updated || rotated.unreadable) log.warn("plugin secrets re-encrypted
 
 const auth = createAuth(authDeps);
 const assets = loadAssets(config.webDir, { dev: config.webDev, log });
-const app = createApp({ db, auth, log, publicUrl: config.publicUrl, assets, registry, secrets });
+const app = createApp({
+  db,
+  auth,
+  log,
+  publicUrl: config.publicUrl,
+  assets,
+  registry,
+  secrets,
+  dataDir: config.dataDir,
+});
 const server = createNodeServer({
   handler: app.fetch,
   publicUrl: config.publicUrl,

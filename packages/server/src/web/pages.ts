@@ -4,6 +4,7 @@ import type { Router } from "../http/router.ts";
 import { type RateLimitRule, tooManyRequests } from "../http/security.ts";
 import { currentSession, type PagesDeps } from "./context.ts";
 import { registerAdminPages } from "./admin.ts";
+import { registerDownloads } from "./downloads.ts";
 import { describeTrigger, registerEditionPages } from "./editions.ts";
 import { registerSourcePages } from "./sources.ts";
 import { html } from "./html.ts";
@@ -65,6 +66,7 @@ export function registerPages(router: Router, deps: PagesDeps): void {
   registerAdminPages(router, deps);
   registerSourcePages(router, deps);
   registerEditionPages(router, deps);
+  registerDownloads(router, deps);
 
   router.get(
     "/assets/:name",

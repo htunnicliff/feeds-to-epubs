@@ -18,6 +18,8 @@ export interface AppDeps {
   assets: WebAssets;
   registry: Registry;
   secrets: SecretStore;
+  /** Where the database and stored EPUBs live. */
+  dataDir: string;
 }
 
 export interface App {

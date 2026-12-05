@@ -567,6 +567,11 @@ export class Repo {
     ).map((r) => ({ runId: r.id, path: r.epub_path }));
   }
 
+  /** Record where a run's EPUBs are stored (a directory under the data dir). */
+  systemSetRunEpubPath(runId: string, epubPath: string): void {
+    this.db.prepare("UPDATE run SET epub_path = ? WHERE id = ?").run(epubPath, runId);
+  }
+
   systemClearEpubPath(runId: string): void {
     this.db.prepare("UPDATE run SET epub_path = NULL WHERE id = ?").run(runId);
   }

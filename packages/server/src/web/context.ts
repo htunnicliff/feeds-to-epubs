@@ -15,6 +15,7 @@ export interface PagesDeps {
   registry: Registry;
   repo: Repo;
   secrets: SecretStore;
+  dataDir: string;
 }
 
 export async function currentSession(auth: Auth, req: Request) {

@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { removeEditionFiles } from "../core/files.ts";
 import type { Edition } from "../core/repo.ts";
 import { Trigger } from "../core/trigger.ts";
 import { readParams, redirect, text } from "../http/body.ts";
@@ -14,7 +15,8 @@ import {
   renderSecrets,
   schemaFields,
 } from "./forms.ts";
-import { html } from "./html.ts";
+import { downloadsSection } from "./downloads.ts";
+import { html, type SafeHtml } from "./html.ts";
 import { renderPage } from "./layout.ts";
 import { SECRET_MAX } from "./sources.ts";
 
@@ -116,13 +118,20 @@ export function parseEditionForm(
 }
 
 export function registerEditionPages(router: Router, deps: PagesDeps): void {
-  const { auth, assets, registry, repo, secrets, db } = deps;
+  const { auth, assets, registry, repo, secrets, db, dataDir } = deps;
   const transformIds = () => new Set(registry.transforms().map((t) => t.id));
 
   function editionForm(
     session: Session,
     plugin: DeliveryPlugin,
-    opts: { action: string; edition?: Edition; state?: FormState; status?: number },
+    opts: {
+      action: string;
+      edition?: Edition;
+      state?: FormState;
+      status?: number;
+      /** Shown below the form, above the danger zone. */
+      extra?: SafeHtml | null;
+    },
   ): Response {
     const { edition, state } = opts;
     const owner = session.user.id;
@@ -284,6 +293,7 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
           >
           <button type="submit">${edition ? "Save" : "Create edition"}</button>
         </form>
+        ${opts.extra ?? null}
         ${
           edition
             ? html`<form
@@ -403,7 +413,11 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
     const plugin = registry.delivery(edition.deliveryPluginId);
     if (!plugin)
       return text(`The plugin "${edition.deliveryPluginId}" is no longer installed`, 410);
-    return editionForm(session, plugin, { action: `/editions/${edition.id}`, edition });
+    return editionForm(session, plugin, {
+      action: `/editions/${edition.id}`,
+      edition,
+      extra: await downloadsSection(deps, session.user.id, edition.id),
+    });
   });
 
   router.post("/editions/:id", async ({ req, url, params }) => {
@@ -437,6 +451,7 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
     if (!edition || !repo.deleteEdition(session.user.id, edition.id)) return text("Not found", 404);
     secrets.delete(session.user.id, edition.id);
     clearKv(db, kvScope(edition.deliveryPluginId, edition.id));
+    await removeEditionFiles(dataDir, session.user.id, edition.id);
     return redirect("/editions");
   });
 }
