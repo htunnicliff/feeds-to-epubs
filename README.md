@@ -99,3 +99,14 @@ docker compose exec app node src/cli.ts revoke-sessions ada@example.com
 ```
 
 Each invite command prints the URL to send. A recovery invite adds a passkey to the existing account; it does not create a new one. With `compose.dev.yaml`, add `-f compose.yaml -f compose.dev.yaml` after `docker compose`.
+
+## Sending to a Kindle
+
+The `kindle-jmap` delivery emails each EPUB from your own mail account (Fastmail, or any JMAP server). Amazon drops mail from senders it doesn't know, so set it up once:
+
+1. Find your Kindle's address: on Amazon, open **Manage Your Content and Devices → Preferences → Personal Document Settings**. Each device lists a `…@kindle.com` address.
+2. In the same section, under **Approved Personal Document E-mail List**, add the address you'll send from. It must match one of your mail account's sending identities.
+3. On Fastmail, create an API token under **Settings → Privacy & Security → API tokens** (see [Fastmail's help page](https://www.fastmail.help/hc/en-us/articles/5254602856719)) with access to email and to sending email. Paste it into the edition's form; it's stored encrypted and never shown again.
+4. Create an edition with the "Send to Kindle" delivery, your Kindle address and the approved sending address, then use **Build now** to check it arrives.
+
+Amazon accepts attachments up to 50 MB per email. Editions larger than that are split into numbered volumes, each sent as its own email.

@@ -36,6 +36,7 @@ export interface FakeEmail {
   text?: string;
   images?: FakeImage[];
   mailboxIds: Record<string, boolean>;
+  keywords?: Record<string, boolean>;
 }
 
 export interface FakeIdentity {
@@ -78,10 +79,11 @@ function resolveRefs(args: Args, responses: Call[]): Args {
 function applyPatch(e: FakeEmail, patch: Record<string, unknown>) {
   for (const [path, value] of Object.entries(patch)) {
     const [prop, key] = path.split("/");
-    if (prop !== "mailboxIds") continue;
-    if (key === undefined) e.mailboxIds = value as Record<string, boolean>;
-    else if (value === null) delete e.mailboxIds[key];
-    else e.mailboxIds[key] = true;
+    if (prop !== "mailboxIds" && prop !== "keywords") continue;
+    const map = prop === "mailboxIds" ? e.mailboxIds : (e.keywords ??= {});
+    if (key === undefined) Object.assign(map, value);
+    else if (value === null) delete map[key];
+    else map[key] = true;
   }
 }
 
@@ -127,6 +129,8 @@ export function fakeJmapServer(opts: FakeJmapOptions) {
   const submissions: Args[] = [];
   const requests: { method: string; url: string; host: string }[] = [];
   const calls: Call[] = [];
+  /** Method names per API request, to check what was batched together. */
+  const batches: string[][] = [];
   let nextId = 1;
   /** Set to make the next API request answer with this HTTP status. */
   let failNext: number | undefined;
@@ -183,7 +187,7 @@ export function fakeJmapServer(opts: FakeJmapOptions) {
     state: "s1",
   };
 
-  function run(name: string, args: Args): Args {
+  function run(name: string, args: Args, creations: Map<string, string>): Args {
     switch (name) {
       case "Mailbox/get":
         return { accountId: ACCOUNT, state: "m1", list: mailboxes, notFound: [] };
@@ -223,8 +227,18 @@ export function fakeJmapServer(opts: FakeJmapOptions) {
         }
         const createdOut: Record<string, { id: string }> = {};
         for (const [key, value] of Object.entries((args.create ?? {}) as Args)) {
-          created.push(value as Args);
-          createdOut[key] = { id: `E${nextId++}` };
+          const v = value as Args;
+          const id = `E${nextId++}`;
+          created.push(v);
+          emails.push({
+            id,
+            subject: typeof v.subject === "string" ? v.subject : "",
+            receivedAt: new Date().toISOString(),
+            mailboxIds: { ...(v.mailboxIds as Record<string, boolean>) },
+            keywords: { ...(v.keywords as Record<string, boolean>) },
+          });
+          creations.set(key, id);
+          createdOut[key] = { id };
         }
         return {
           accountId: ACCOUNT,
@@ -238,11 +252,32 @@ export function fakeJmapServer(opts: FakeJmapOptions) {
         return { accountId: ACCOUNT, state: "i1", list: opts.identities ?? [], notFound: [] };
       case "EmailSubmission/set": {
         const createdOut: Record<string, { id: string }> = {};
+        const notCreated: Record<string, { type: string }> = {};
+        const sentEmail = new Map<string, string>();
         for (const [key, value] of Object.entries((args.create ?? {}) as Args)) {
-          submissions.push(value as Args);
+          const v = value as Args;
+          const ref = String(v.emailId);
+          const emailId = ref.startsWith("#") ? creations.get(ref.slice(1)) : ref;
+          if (!emailId || !emails.some((e) => e.id === emailId)) {
+            notCreated[key] = { type: "invalidProperties" };
+            continue;
+          }
+          submissions.push({ ...v, emailId });
+          sentEmail.set(key, emailId);
           createdOut[key] = { id: `S${nextId++}` };
         }
-        return { accountId: ACCOUNT, oldState: "x1", newState: "x2", created: createdOut };
+        for (const [ref, patch] of Object.entries((args.onSuccessUpdateEmail ?? {}) as Args)) {
+          const emailId = sentEmail.get(ref.replace(/^#/, ""));
+          const e = emails.find((x) => x.id === emailId);
+          if (e) applyPatch(e, patch as Record<string, unknown>);
+        }
+        return {
+          accountId: ACCOUNT,
+          oldState: "x1",
+          newState: "x2",
+          created: createdOut,
+          ...(Object.keys(notCreated).length ? { notCreated } : {}),
+        };
       }
       default:
         return { type: "unknownMethod" };
@@ -264,9 +299,11 @@ export function fakeJmapServer(opts: FakeJmapOptions) {
       }
       const body = (await req.json()) as { methodCalls: Call[] };
       const responses: Call[] = [];
+      const creations = new Map<string, string>();
+      batches.push(body.methodCalls.map((c) => c[0]));
       for (const [name, args, id] of body.methodCalls) {
         calls.push([name, args, id]);
-        const result = run(name, resolveRefs(args, responses));
+        const result = run(name, resolveRefs(args, responses), creations);
         responses.push([result.type === "unknownMethod" ? "error" : name, result, id]);
       }
       return json({ methodResponses: responses, sessionState: "s1" });
@@ -304,6 +341,7 @@ export function fakeJmapServer(opts: FakeJmapOptions) {
     fetch,
     requests,
     calls,
+    batches,
     emails,
     uploads,
     created,

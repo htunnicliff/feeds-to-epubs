@@ -1,5 +1,6 @@
 import { schemaFields } from "../web/forms.ts";
 import { downloadDelivery } from "./delivery/download.ts";
+import { kindleJmap } from "./delivery/kindle-jmap.ts";
 import { jmapMailbox } from "./sources/jmap-mailbox.ts";
 import type { AnyPlugin, DeliveryPlugin, SourcePlugin, TransformPlugin } from "./types.ts";
 
@@ -8,7 +9,7 @@ import type { AnyPlugin, DeliveryPlugin, SourcePlugin, TransformPlugin } from ".
  * installs. To add a plugin, write one file under sources/, transforms/ or
  * delivery/, add one line here, and add a contract test (see docs/plugins.md).
  */
-export const plugins: readonly AnyPlugin[] = [jmapMailbox, downloadDelivery];
+export const plugins: readonly AnyPlugin[] = [jmapMailbox, downloadDelivery, kindleJmap];
 
 export interface Registry {
   all: readonly AnyPlugin[];
