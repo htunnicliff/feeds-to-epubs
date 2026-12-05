@@ -1,4 +1,51 @@
 // Entry point. Runs directly on Node 26 with type stripping: `node src/main.ts`.
-process.stdout.write(
-  JSON.stringify({ level: "info", msg: "feeds-to-epubs server starting" }) + "\n",
+import path from "node:path";
+import { createApp } from "./app.ts";
+import { loadConfig } from "./config.ts";
+import { openDb } from "./db/db.ts";
+import { migrate } from "./db/migrate.ts";
+import { createNodeServer } from "./http/node-adapter.ts";
+import { createLogger } from "./log.ts";
+
+const log = createLogger();
+const config = loadConfig();
+const db = openDb(path.join(config.dataDir, "app.db"));
+const applied = migrate(db);
+if (applied.length) log.info("migrations applied", { versions: applied });
+
+const app = createApp({ db, log, publicUrl: config.publicUrl });
+const server = createNodeServer({
+  handler: app.fetch,
+  publicUrl: config.publicUrl,
+  trustCfConnectingIp: config.trustCfConnectingIp,
+  maxBodyBytes: config.maxBodyBytes,
+  log,
+});
+
+server.listen(config.port, config.host, () =>
+  log.info("listening", {
+    host: config.host,
+    port: config.port,
+    publicUrl: config.publicUrl.origin,
+  }),
 );
+
+let stopping = false;
+function shutdown(signal: string): void {
+  if (stopping) return;
+  stopping = true;
+  log.info("shutting down", { signal });
+  const force = setTimeout(() => {
+    log.warn("forcing exit after timeout");
+    process.exit(1);
+  }, 10_000);
+  force.unref();
+  server.close(() => {
+    db.close();
+    log.info("stopped");
+    process.exit(0);
+  });
+  server.closeIdleConnections();
+}
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));

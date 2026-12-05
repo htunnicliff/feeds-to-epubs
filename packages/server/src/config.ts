@@ -1,0 +1,56 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export interface AppConfig {
+  /** Public origin of the app, e.g. `https://feeds.example.com`. */
+  publicUrl: URL;
+  host: string;
+  port: number;
+  dataDir: string;
+  /** Directory holding the built web client (`packages/web/dist`). */
+  webDir: string;
+  /** Trust `CF-Connecting-IP` for the client address (only safe behind cloudflared). */
+  trustCfConnectingIp: boolean;
+  /** Maximum accepted request body, in bytes. */
+  maxBodyBytes: number;
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Read a secret from `NAME_FILE` (preferred; compose file-based secrets),
+ * then `/run/secrets/<name>`, then the `NAME` env var (dev only).
+ */
+export function readSecret(name: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const file = env[`${name}_FILE`];
+  const candidates = file
+    ? [file]
+    : [path.join(env.SECRETS_DIR ?? "/run/secrets", name.toLowerCase())];
+  for (const candidate of candidates) {
+    try {
+      const value = readFileSync(candidate, "utf8").trim();
+      if (value) return value;
+    } catch {
+      // fall through
+    }
+  }
+  return env[name]?.trim() || undefined;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const publicUrl = new URL(env.PUBLIC_URL ?? "http://localhost:3000");
+  const isLocal = publicUrl.hostname === "localhost" || publicUrl.hostname === "127.0.0.1";
+  if (publicUrl.protocol !== "https:" && !isLocal) {
+    throw new Error("PUBLIC_URL must be https unless it points at localhost");
+  }
+  return {
+    publicUrl: new URL(publicUrl.origin),
+    host: env.HOST ?? "0.0.0.0",
+    port: Number(env.PORT ?? 3000),
+    dataDir: env.DATA_DIR ?? "/data",
+    webDir: env.WEB_DIR ?? path.resolve(here, "../../web/dist"),
+    trustCfConnectingIp: (env.TRUST_CF_CONNECTING_IP ?? "true") === "true",
+    maxBodyBytes: Number(env.MAX_BODY_BYTES ?? 1024 * 1024),
+  };
+}

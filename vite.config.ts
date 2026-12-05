@@ -21,6 +21,8 @@ export default defineConfig({
       "vite-plus/prefer-vite-plus-imports": "error",
       "unicorn/no-array-sort": "off",
       "import/no-unassigned-import": "off",
+      // SQLite rows and parsed JSON are asserted to their known shapes.
+      "typescript/no-unsafe-type-assertion": "off",
     },
     overrides: [
       {

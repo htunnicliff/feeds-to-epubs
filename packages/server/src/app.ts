@@ -1,0 +1,78 @@
+import type { Db } from "./db/db.ts";
+import { HttpError, json, text } from "./http/body.ts";
+import { Router, type RequestInfo } from "./http/router.ts";
+import { applySecurityHeaders } from "./http/security.ts";
+import type { Logger } from "./log.ts";
+
+export interface AppDeps {
+  db: Db;
+  log: Logger;
+  publicUrl: URL;
+}
+
+export interface App {
+  fetch: (req: Request, info?: RequestInfo) => Promise<Response>;
+  router: Router;
+}
+
+/** True when the database answers a trivial query. */
+export function dbHealthy(db: Db): boolean {
+  try {
+    return (db.prepare("SELECT 1 AS ok").get() as { ok: number }).ok === 1;
+  } catch {
+    return false;
+  }
+}
+
+export function createApp(deps: AppDeps): App {
+  const router = new Router();
+  const secure = deps.publicUrl.protocol === "https:";
+
+  router.get("/healthz", () =>
+    dbHealthy(deps.db) ? json({ status: "ok" }) : json({ status: "unavailable" }, { status: 503 }),
+  );
+
+  async function handle(req: Request, info: RequestInfo): Promise<Response> {
+    const url = new URL(req.url);
+    const match = router.match(req.method, url.pathname);
+    if (!match) return text("Not found", 404);
+    if ("allowed" in match) {
+      const res = text("Method not allowed", 405);
+      res.headers.set("allow", match.allowed.join(", "));
+      return res;
+    }
+    try {
+      return await match.handler({ req, url, params: match.params, info, state: undefined });
+    } catch (err) {
+      if (err instanceof HttpError) return text(err.message, err.status);
+      deps.log.error("request failed", { err, method: req.method, path: url.pathname });
+      return text("Internal error", 500);
+    }
+  }
+
+  return {
+    router,
+    fetch: async (req, info = { ip: "unknown" }) => {
+      const started = performance.now();
+      const res = await handle(req, info);
+      // Responses from fetch() can have immutable headers; copy when needed.
+      const out = new Response(res.body, {
+        status: res.status,
+        statusText: res.statusText,
+        headers: new Headers(res.headers),
+      });
+      applySecurityHeaders(out.headers, secure);
+      const path = new URL(req.url).pathname;
+      if (path !== "/healthz") {
+        deps.log.info("request", {
+          method: req.method,
+          path,
+          status: out.status,
+          ms: Math.round(performance.now() - started),
+          ip: info.ip,
+        });
+      }
+      return out;
+    },
+  };
+}
