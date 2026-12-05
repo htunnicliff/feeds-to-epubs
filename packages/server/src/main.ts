@@ -4,6 +4,7 @@ import { createApp } from "./app.ts";
 import { createAuth, migrateAuth } from "./auth/auth.ts";
 import { ensureFirstAdminInvite } from "./auth/ops.ts";
 import { loadConfig } from "./config.ts";
+import { Repo } from "./core/repo.ts";
 import { openDb } from "./db/db.ts";
 import { migrate } from "./db/migrate.ts";
 import { createNodeServer } from "./http/node-adapter.ts";
@@ -24,6 +25,10 @@ await migrateAuth(authDeps);
 const applied = migrate(db);
 if (applied.length) log.info("migrations applied", { versions: applied });
 ensureFirstAdminInvite(db, config.publicUrl, log);
+
+const repo = new Repo(db);
+const interrupted = repo.systemFailInterruptedRuns();
+if (interrupted) log.warn("marked interrupted runs as failed", { count: interrupted });
 
 const secrets = new SecretStore(db, config.pluginKeys);
 // After a key rotation, move records from the previous key to the current one.
