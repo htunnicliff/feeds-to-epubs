@@ -63,3 +63,23 @@ pulumi config set --secret ghcr.pullToken   # classic PAT with read:packages (st
 `vp check` type-checks `infra/` with the rest of the workspace. Keep the code to erasable TypeScript (no enums, namespaces or parameter properties), since Node strips the types at run time.
 
 `infra/Pulumi.prod.yaml` (your stack config) is gitignored because it holds account ids and encrypted secrets. Back it up alongside the passphrase.
+
+## Secrets and rotation
+
+`secrets.ts` generates three 32-byte values with `random.RandomBytes`; they're marked secret, so state holds them encrypted and outputs never show them:
+
+| Resource             | Used for                                                          |
+| -------------------- | ----------------------------------------------------------------- |
+| `tunnel-secret`      | The Cloudflare tunnel's secret                                    |
+| `better-auth-secret` | `BETTER_AUTH_SECRET`: signs session cookies and tokens            |
+| `plugin-master-key`  | `PLUGIN_MASTER_KEY`: encrypts stored plugin secrets (AES-256-GCM) |
+
+To rotate one, replace the resource and redeploy:
+
+```sh
+pulumi up --replace "$(pulumi stack --show-urns | grep -o 'urn:[^ ]*RandomBytes::better-auth-secret')"
+```
+
+- **better-auth-secret:** everyone is signed out; nothing else changes.
+- **tunnel-secret:** the tunnel is recreated with the new secret and the Pi gets a new token on the same deploy.
+- **plugin-master-key:** stored plugin secrets (API tokens) were encrypted with the old key. Re-encrypt them _before_ the new key goes live: run the app's key-rotation command with both keys (`node src/cli.ts rotate-key`, see #29), then deploy. Otherwise every saved token has to be entered again.
