@@ -27,12 +27,13 @@ export function connection(config: StackConfig): Connection {
 export function bootstrapHost(config: StackConfig): command.remote.Command {
   const script = readFileSync(path.join(import.meta.dirname, "scripts", "bootstrap.sh"), "utf8");
   const hash = createHash("sha256").update(script).digest("hex");
-  const env = `LAN_CIDR='${config.pi.lanCidr}' APP_DIR='${APP_DIR}'`;
+  const dedicated = config.pi.dedicated ? 1 : 0;
+  const env = `LAN_CIDR='${config.pi.lanCidr}' APP_DIR='${APP_DIR}' DEDICATED=${dedicated}`;
   return new command.remote.Command("bootstrap", {
     connection: connection(config),
     create: `sudo ${env} bash -s`,
     stdin: script,
-    triggers: [hash, config.pi.lanCidr],
+    triggers: [hash, config.pi.lanCidr, dedicated],
     logging: "stdoutAndStderr",
   });
 }

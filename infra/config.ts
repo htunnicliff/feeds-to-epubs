@@ -18,6 +18,12 @@ export interface StackConfig {
     port: number;
     /** CIDR allowed to SSH (ufw), e.g. 192.168.1.0/24 */
     lanCidr: string;
+    /**
+     * True (default) when the Pi runs only this app: bootstrap then manages
+     * the firewall, Docker's daemon.json and key-only SSH. Set false on a Pi
+     * that runs other services.
+     */
+    dedicated: boolean;
   };
   ghcr: {
     /** ghcr.io/<owner>/<name> */
@@ -77,6 +83,7 @@ export function loadConfig(): StackConfig {
         CIDR,
         "an IPv4 CIDR like 192.168.1.0/24",
       ),
+      dedicated: app.getBoolean("pi.dedicated") ?? true,
     },
     ghcr: {
       repo: check(

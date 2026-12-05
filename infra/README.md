@@ -51,6 +51,7 @@ pulumi config set pi.host 192.168.1.50
 pulumi config set pi.user pi
 pulumi config set --secret pi.sshKey < ~/.ssh/feeds_pi   # private key (see step 0 in #18)
 pulumi config set pi.lanCidr 192.168.1.0/24
+pulumi config set pi.dedicated false   # only if the Pi runs other services (see "Bootstrap")
 pulumi config set ghcr.repo ghcr.io/<owner>/feeds-to-epubs
 pulumi config set --secret ghcr.pushToken   # classic PAT with write:packages (this machine only)
 pulumi config set --secret ghcr.pullToken   # classic PAT with read:packages (stored on the Pi)
@@ -120,6 +121,10 @@ If you'd rather not use a registry, the alternative is `docker save | ssh pi doc
 - ufw: deny all incoming, allow SSH from `pi.lanCidr` only (the tunnel is outbound-only)
 - `/opt/feeds-to-epubs/{data,secrets}` (data owned by uid 10001, the app's user)
 - Last: key-only SSH (no passwords, no root login), applied only after the deploy user's key login is proven and `sshd -t` passes
+
+Raspberry Pi OS and Ubuntu both work: Docker's apt repository follows `/etc/os-release`, and a Docker repository you set up yourself is reused rather than added twice.
+
+On a Pi that runs other services, set `pi.dedicated` to `false`. The bootstrap then leaves the host-wide settings alone: it doesn't turn on ufw (which would block everything but SSH), rewrite `/etc/docker/daemon.json` or restart Docker, or change SSH settings. The app needs no incoming ports either way, because the tunnel connects outward, and `compose.yaml` sets log rotation and `no-new-privileges` for its own containers.
 
 Pulumi doesn't notice drift on the host. If you change the Pi by hand, `pulumi up --replace` the `bootstrap` resource to re-apply.
 
