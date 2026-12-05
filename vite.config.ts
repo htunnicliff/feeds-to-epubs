@@ -1,0 +1,41 @@
+import { defineConfig } from "vite-plus";
+
+export default defineConfig({
+  staged: {
+    "*": "vp check --fix",
+  },
+  fmt: {
+    ignorePatterns: ["pnpm-lock.yaml", "**/dist/**", "**/fixtures/**"],
+  },
+  lint: {
+    ignorePatterns: ["**/dist/**", "**/fixtures/**", "**/node_modules/**"],
+    options: { typeAware: true, typeCheck: true },
+    plugins: ["typescript", "unicorn", "oxc", "import", "node", "promise"],
+    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
+    categories: { correctness: "error", suspicious: "warn" },
+    rules: {
+      "no-console": "error",
+      "typescript/no-floating-promises": "error",
+      "typescript/no-explicit-any": "error",
+      "typescript/consistent-type-imports": "error",
+      "vite-plus/prefer-vite-plus-imports": "error",
+      "unicorn/no-array-sort": "off",
+      "import/no-unassigned-import": "off",
+    },
+    overrides: [
+      {
+        files: ["**/test/**", "**/*.test.ts"],
+        rules: { "typescript/no-explicit-any": "off" },
+      },
+    ],
+  },
+  test: {
+    include: ["packages/*/test/**/*.test.ts"],
+    pool: "forks",
+    testTimeout: 15_000,
+  },
+  run: {
+    cache: true,
+    tasks: {},
+  },
+});

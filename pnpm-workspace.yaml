@@ -1,0 +1,21 @@
+packages:
+  - packages/*
+  - infra
+
+catalogMode: prefer
+
+catalog:
+  "@types/node": ^26.6.5
+  typescript: ^7.0.2
+  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
+  vite-plus: 1.8.0
+
+overrides:
+  vite@*: "catalog:"
+
+# Supply-chain hardening: wait 3 days (in minutes) before installing a newly
+# published version, and never run dependency lifecycle scripts unless they
+# are explicitly allowed below.
+minimumReleaseAge: 4320
+strictDepBuilds: true
+allowBuilds: {}
