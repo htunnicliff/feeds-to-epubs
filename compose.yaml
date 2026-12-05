@@ -1,0 +1,60 @@
+# Production stack on the Pi. Deployed by infra/ (Pulumi) to /opt/feeds-to-epubs,
+# next to a .env with IMAGE=ghcr.io/<owner>/feeds-to-epubs@sha256:..., and the
+# secrets/ files written by Pulumi (mode 0400, owner 10001).
+# No ports are published: the only way in is the Cloudflare Tunnel.
+name: feeds-to-epubs
+
+services:
+  app:
+    image: ${IMAGE:?set IMAGE in .env}
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+      TRUST_CF_CONNECTING_IP: "true"
+    volumes:
+      - ./data:/data
+    secrets:
+      - better_auth_secret
+      - plugin_master_key
+    networks: [tunnel]
+    mem_limit: 512m
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.1@sha256:e613aadbc2d9511785d2e67a86b0c8ac18dd63a3f9af0d06faf04cbfdcb35f2d
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    # TUNNEL_TOKEN lives in a root-only env file written by Pulumi.
+    env_file: [./cloudflared.env]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: "65532:65532"
+    depends_on:
+      app:
+        condition: service_healthy
+    networks: [tunnel]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+secrets:
+  better_auth_secret:
+    file: ./secrets/better_auth_secret
+  plugin_master_key:
+    file: ./secrets/plugin_master_key
+
+networks:
+  # Both containers need outbound internet (cloudflared to Cloudflare, the app
+  # to feeds and mail servers), so this bridge isn't `internal`. Nothing on it
+  # is published to the host.
+  tunnel:
+    driver: bridge

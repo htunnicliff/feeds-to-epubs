@@ -1,0 +1,26 @@
+# Local development: `docker compose -f compose.yaml -f compose.dev.yaml up --build`
+# Builds the image locally, publishes the app on localhost:3000, and skips cloudflared.
+services:
+  app:
+    image: feeds-to-epubs:dev
+    build: .
+    environment:
+      PUBLIC_URL: http://localhost:3000
+      TRUST_CF_CONNECTING_IP: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes: !override
+      - dev-data:/data
+
+  cloudflared:
+    profiles: [tunnel]
+    env_file: !reset []
+
+secrets:
+  better_auth_secret:
+    file: ./secrets/dev/better_auth_secret
+  plugin_master_key:
+    file: ./secrets/dev/plugin_master_key
+
+volumes:
+  dev-data:

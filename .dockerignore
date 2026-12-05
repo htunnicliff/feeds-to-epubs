@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+.git
+.github
+.vite-hooks
+infra/Pulumi.*.yaml
+**/*.log
+.env
+.env.*
+secrets
+compose*.yaml
+Dockerfile

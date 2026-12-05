@@ -39,3 +39,23 @@ Git hooks are installed by `vp config` (run automatically after `vp install`); t
 `.github/workflows/ci.yml` runs on pull requests and pushes to `main`: `vp check`, `vp test`, `vp run build` and `vp pm audit --level high`, with the frozen lockfile and the Vite Task cache restored between runs. Third-party actions are pinned by commit SHA and the workflow token is read-only.
 
 Renovate (`renovate.json`) waits 3 days after a release, groups minor and patch updates, and updates Vite+ in its own PR.
+
+## Docker
+
+The `Dockerfile` is multi-stage on `node:26-bookworm-slim` (pinned by digest):
+
+- **build:** installs with Vite+ (`vp install --frozen-lockfile`), builds `packages/web`, then `pnpm deploy --prod` copies the server with production dependencies only.
+- **runtime:** the server sources, its production `node_modules` and the built web assets. No Vite+, pnpm, npm or dev dependencies. Runs as uid 10001 under the Node permission model: it may read `/app`, `/data` and `/run/secrets`, write only `/data`, and use the network (`--allow-net`, which Node 26 requires for listening and outbound fetches).
+
+`compose.yaml` runs the app and `cloudflared` with no published ports, a read-only root filesystem, `cap_drop: [ALL]`, `no-new-privileges`, a tmpfs `/tmp`, a `./data` volume and file-based secrets. `IMAGE` and `PUBLIC_URL` come from `.env`; the tunnel token comes from a root-only `cloudflared.env`. Pulumi writes all of these on the Pi (see `infra/`).
+
+For local development, `compose.dev.yaml` builds the image, publishes `127.0.0.1:3000` and skips `cloudflared`:
+
+```sh
+mkdir -p secrets/dev
+openssl rand -base64 32 > secrets/dev/better_auth_secret
+openssl rand -hex 32 > secrets/dev/plugin_master_key
+docker compose -f compose.yaml -f compose.dev.yaml up --build
+```
+
+CI builds the image natively on an arm64 runner and checks that it runs read-only and becomes healthy.
