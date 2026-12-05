@@ -1,0 +1,399 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { Epub, Item, ItemAsset } from "../../plugins/types.ts";
+import { escapeAttr, escapeXml, sanitizeHtml } from "../sanitize.ts";
+import { createZip } from "./zip.ts";
+import { STYLES } from "./styles.ts";
+
+export interface EditionSection {
+  /** Usually the source instance's name. */
+  title: string;
+  items: Item[];
+}
+
+export interface BuildEditionOptions {
+  /** Edition name, e.g. "Morning newsletters". */
+  name: string;
+  date: Date;
+  /** IANA zone for the date in the title. Default UTC. */
+  timeZone?: string;
+  language?: string;
+  sections: EditionSection[];
+  /** Split into volumes so each EPUB stays under this many bytes. */
+  maxBytes?: number;
+}
+
+const IMAGE_TYPES: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/webp": "webp",
+};
+
+/** `2026-12-05 08:00` in the given zone. */
+export function formatStamp(date: Date, timeZone = "UTC"): { date: string; time: string } {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(date)
+      .map((p) => [p.type, p.value]),
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    time: `${parts.hour}:${parts.minute}`,
+  };
+}
+
+export function slugify(s: string): string {
+  return (
+    s
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "edition"
+  );
+}
+
+/** The edition title: name plus date and time, so same-day editions never collide. */
+export function editionTitle(name: string, date: Date, timeZone?: string): string {
+  const stamp = formatStamp(date, timeZone);
+  return `${name} · ${stamp.date} ${stamp.time}`;
+}
+
+interface PreparedChapter {
+  file: string;
+  id: string;
+  item: Item;
+  sectionIndex: number;
+  body: string;
+  images: { path: string; mime: string; data: Uint8Array }[];
+  size: number;
+}
+
+function assetKey(a: ItemAsset): string {
+  return a.ref.trim().toLowerCase().startsWith("cid:")
+    ? `cid:${a.ref.trim().slice(4).replace(/^<|>$/g, "").toLowerCase()}`
+    : a.ref.trim();
+}
+
+function prepareChapter(item: Item, sectionIndex: number, n: number): PreparedChapter {
+  const byRef = new Map<string, ItemAsset>();
+  for (const a of item.assets)
+    if (a.data && IMAGE_TYPES[a.mime.toLowerCase()]) byRef.set(assetKey(a), a);
+  const images = new Map<string, { path: string; mime: string; data: Uint8Array }>();
+  const body = sanitizeHtml(item.html, {
+    baseUrl: item.url,
+    resolveImage: (ref) => {
+      const key = ref.toLowerCase().startsWith("cid:")
+        ? `cid:${ref.slice(4).replace(/^<|>$/g, "").toLowerCase()}`
+        : ref;
+      const asset = byRef.get(key);
+      if (!asset?.data) return null;
+      const hash = createHash("sha256").update(asset.data).digest("hex").slice(0, 16);
+      const path = `images/${hash}.${IMAGE_TYPES[asset.mime.toLowerCase()]}`;
+      images.set(path, {
+        path,
+        mime: asset.mime.toLowerCase() === "image/jpg" ? "image/jpeg" : asset.mime.toLowerCase(),
+        data: asset.data,
+      });
+      return `../${path}`;
+    },
+  });
+  const id = `c${String(n).padStart(4, "0")}`;
+  const imgs = [...images.values()];
+  return {
+    file: `text/${id}.xhtml`,
+    id,
+    item,
+    sectionIndex,
+    body,
+    images: imgs,
+    size: Buffer.byteLength(body) + imgs.reduce((s, i) => s + i.data.byteLength, 0),
+  };
+}
+
+function xhtmlPage(title: string, lang: string, body: string, cssHref: string): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${escapeAttr(lang)}" xml:lang="${escapeAttr(lang)}">
+<head>
+<meta charset="UTF-8"/>
+<title>${escapeXml(title)}</title>
+<link rel="stylesheet" type="text/css" href="${cssHref}"/>
+</head>
+<body>
+${body}
+</body>
+</html>
+`;
+}
+
+function chapterXhtml(ch: PreparedChapter, lang: string, timeZone: string | undefined): string {
+  const { item } = ch;
+  const stamp = formatStamp(new Date(item.publishedAt), timeZone);
+  const meta = [item.author ? escapeXml(item.author) : null, escapeXml(stamp.date)]
+    .filter(Boolean)
+    .join(" · ");
+  const link =
+    item.url && /^https?:/i.test(item.url)
+      ? ` · <a href="${escapeAttr(item.url)}">Original</a>`
+      : "";
+  return xhtmlPage(
+    item.title,
+    lang,
+    `<section epub:type="chapter" class="item">
+<h2 class="item-title">${escapeXml(item.title)}</h2>
+<p class="item-meta">${meta}${link}</p>
+<div class="item-body">${ch.body}</div>
+</section>`,
+    "../styles.css",
+  );
+}
+
+interface VolumeInput {
+  title: string;
+  sections: { title: string; chapters: PreparedChapter[] }[];
+}
+
+function buildVolume(vol: VolumeInput, opts: BuildEditionOptions, modified: Date): Uint8Array {
+  const lang = opts.language ?? "en";
+  const uid = `urn:uuid:${randomUUID()}`;
+  const modifiedStamp = modified.toISOString().replace(/\.\d{3}Z$/, "Z");
+  const files: { name: string; data: string | Uint8Array }[] = [];
+  const manifest: string[] = [];
+  const spine: string[] = [];
+
+  const sectionPages = vol.sections.map((s, i) => ({
+    id: `s${String(i + 1).padStart(3, "0")}`,
+    ...s,
+  }));
+
+  // Title page
+  const titleBody = `<section epub:type="titlepage" class="titlepage">
+<h1>${escapeXml(opts.name)}</h1>
+<p class="edition-date">${escapeXml(vol.title.slice(opts.name.length).replace(/^ · /, ""))}</p>
+<ul class="edition-contents">${sectionPages.map((s) => `<li>${escapeXml(s.title)} (${s.chapters.length})</li>`).join("")}</ul>
+</section>`;
+  files.push({
+    name: "OEBPS/title.xhtml",
+    data: xhtmlPage(vol.title, lang, titleBody, "styles.css"),
+  });
+  manifest.push(`<item id="title" href="title.xhtml" media-type="application/xhtml+xml"/>`);
+  spine.push(`<itemref idref="title"/>`);
+
+  const images = new Map<string, { mime: string; data: Uint8Array }>();
+  for (const s of sectionPages) {
+    files.push({
+      name: `OEBPS/text/${s.id}.xhtml`,
+      data: xhtmlPage(
+        s.title,
+        lang,
+        `<section epub:type="part" class="section-title"><h1>${escapeXml(s.title)}</h1></section>`,
+        "../styles.css",
+      ),
+    });
+    manifest.push(
+      `<item id="${s.id}" href="text/${s.id}.xhtml" media-type="application/xhtml+xml"/>`,
+    );
+    spine.push(`<itemref idref="${s.id}"/>`);
+    for (const ch of s.chapters) {
+      files.push({ name: `OEBPS/${ch.file}`, data: chapterXhtml(ch, lang, opts.timeZone) });
+      manifest.push(`<item id="${ch.id}" href="${ch.file}" media-type="application/xhtml+xml"/>`);
+      spine.push(`<itemref idref="${ch.id}"/>`);
+      for (const img of ch.images) images.set(img.path, img);
+    }
+  }
+  let imgN = 0;
+  for (const [path, img] of images) {
+    files.push({ name: `OEBPS/${path}`, data: img.data });
+    manifest.push(`<item id="img${++imgN}" href="${path}" media-type="${img.mime}"/>`);
+  }
+
+  const navList = sectionPages
+    .map(
+      (s) =>
+        `<li><a href="text/${s.id}.xhtml">${escapeXml(s.title)}</a><ol>${s.chapters.map((c) => `<li><a href="${c.file}">${escapeXml(c.item.title)}</a></li>`).join("")}</ol></li>`,
+    )
+    .join("\n");
+  const nav = xhtmlPage(
+    "Contents",
+    lang,
+    `<nav epub:type="toc" id="toc"><h1>Contents</h1><ol>
+<li><a href="title.xhtml">${escapeXml(vol.title)}</a></li>
+${navList}
+</ol></nav>`,
+    "styles.css",
+  );
+  files.push({ name: "OEBPS/nav.xhtml", data: nav });
+  manifest.push(
+    `<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>`,
+  );
+
+  // NCX for older readers (and Kindle conversion).
+  let play = 0;
+  const point = (label: string, src: string, inner = "") =>
+    `<navPoint id="np${++play}" playOrder="${play}"><navLabel><text>${escapeXml(label)}</text></navLabel><content src="${src}"/>${inner}</navPoint>`;
+  const ncxPoints = [
+    point(vol.title, "title.xhtml"),
+    ...sectionPages.map((s) => {
+      const label = s.title;
+      const outer = ++play;
+      const inner = s.chapters.map((c) => point(c.item.title, c.file)).join("");
+      return `<navPoint id="np${outer}" playOrder="${outer}"><navLabel><text>${escapeXml(label)}</text></navLabel><content src="text/${s.id}.xhtml"/>${inner}</navPoint>`;
+    }),
+  ].join("\n");
+  files.push({
+    name: "OEBPS/toc.ncx",
+    data: `<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+<head><meta name="dtb:uid" content="${uid}"/></head>
+<docTitle><text>${escapeXml(vol.title)}</text></docTitle>
+<navMap>
+${ncxPoints}
+</navMap>
+</ncx>
+`,
+  });
+  manifest.push(`<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>`);
+
+  files.push({ name: "OEBPS/styles.css", data: STYLES });
+  manifest.push(`<item id="css" href="styles.css" media-type="text/css"/>`);
+
+  const stamp = formatStamp(opts.date, opts.timeZone);
+  const opf = `<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" xml:lang="${escapeAttr(lang)}">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="uid">${uid}</dc:identifier>
+<dc:title>${escapeXml(vol.title)}</dc:title>
+<dc:language>${escapeXml(lang)}</dc:language>
+<dc:creator>Feeds to EPUBs</dc:creator>
+<dc:date>${stamp.date}</dc:date>
+<meta property="dcterms:modified">${modifiedStamp}</meta>
+</metadata>
+<manifest>
+${manifest.join("\n")}
+</manifest>
+<spine toc="ncx">
+${spine.join("\n")}
+</spine>
+</package>
+`;
+  return createZip(
+    [
+      { name: "mimetype", data: "application/epub+zip", store: true },
+      {
+        name: "META-INF/container.xml",
+        data: `<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>
+`,
+      },
+      { name: "OEBPS/content.opf", data: opf },
+      ...files,
+    ],
+    modified,
+  );
+}
+
+function groupSections(
+  chapters: PreparedChapter[],
+  sections: EditionSection[],
+): VolumeInput["sections"] {
+  const out: VolumeInput["sections"] = [];
+  for (const ch of chapters) {
+    const last = out.at(-1);
+    if (
+      last &&
+      last.title === sections[ch.sectionIndex].title &&
+      last.chapters[0].sectionIndex === ch.sectionIndex
+    )
+      last.chapters.push(ch);
+    else out.push({ title: sections[ch.sectionIndex].title, chapters: [ch] });
+  }
+  return out;
+}
+
+export class EpubTooLargeError extends Error {
+  override name = "EpubTooLargeError";
+}
+
+/**
+ * Build an edition: sanitize every item, group chapters by source, and
+ * split into volumes when the result would exceed `maxBytes`.
+ */
+export function buildEdition(opts: BuildEditionOptions): Epub[] {
+  const modified = new Date();
+  const sections = opts.sections.filter((s) => s.items.length > 0);
+  let n = 0;
+  const chapters = sections.flatMap((s, si) =>
+    s.items.map((item) => prepareChapter(item, si, ++n)),
+  );
+  if (chapters.length === 0) return [];
+  const baseTitle = editionTitle(opts.name, opts.date, opts.timeZone);
+  const max = opts.maxBytes ?? Number.POSITIVE_INFINITY;
+
+  // Greedy packing by estimated size, then verify by building; halve any
+  // volume that still comes out too large.
+  const groups: PreparedChapter[][] = [];
+  let current: PreparedChapter[] = [];
+  let size = 0;
+  for (const ch of chapters) {
+    if (current.length > 0 && size + ch.size > max * 0.9) {
+      groups.push(current);
+      current = [];
+      size = 0;
+    }
+    current.push(ch);
+    size += ch.size;
+  }
+  groups.push(current);
+
+  const built: { chapters: PreparedChapter[]; bytes: Uint8Array }[] = [];
+  const queue = [...groups];
+  while (queue.length > 0) {
+    const group = queue.shift()!;
+    const bytes = buildVolume(
+      { title: baseTitle, sections: groupSections(group, sections) },
+      opts,
+      modified,
+    );
+    if (bytes.byteLength <= max) {
+      built.push({ chapters: group, bytes });
+    } else if (group.length > 1) {
+      const mid = Math.ceil(group.length / 2);
+      queue.unshift(group.slice(0, mid), group.slice(mid));
+    } else {
+      throw new EpubTooLargeError(
+        `"${group[0].item.title}" alone is ${bytes.byteLength} bytes, over the ${max}-byte limit`,
+      );
+    }
+  }
+  built.sort((a, b) => chapters.indexOf(a.chapters[0]) - chapters.indexOf(b.chapters[0]));
+
+  const stamp = formatStamp(opts.date, opts.timeZone);
+  const fileBase = `${slugify(opts.name)}-${stamp.date}-${stamp.time.replace(":", "")}`;
+  if (built.length === 1) {
+    return [{ filename: `${fileBase}.epub`, title: baseTitle, bytes: built[0].bytes }];
+  }
+  // Rebuild with volume numbers in the titles.
+  return built.map((v, i) => {
+    const title = `${baseTitle} (${i + 1} of ${built.length})`;
+    return {
+      filename: `${fileBase}-${i + 1}of${built.length}.epub`,
+      title,
+      bytes: buildVolume({ title, sections: groupSections(v.chapters, sections) }, opts, modified),
+      volume: i + 1,
+      volumes: built.length,
+    };
+  });
+}

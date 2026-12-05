@@ -43,6 +43,13 @@ export default defineConfig({
   },
   run: {
     cache: true,
-    tasks: {},
+    tasks: {
+      // Builds fixture editions and validates them with W3C epubcheck.
+      // Needs Java and EPUBCHECK_JAR (see .github/workflows/ci.yml).
+      epubcheck: {
+        command: "vpx packages/server/scripts/epubcheck.ts",
+        cache: { env: ["EPUBCHECK_JAR"] },
+      },
+    },
   },
 });

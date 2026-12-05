@@ -1,0 +1,105 @@
+import { describe, expect, test } from "vite-plus/test";
+import { buildEdition, editionTitle, EpubTooLargeError, slugify } from "../src/core/epub/build.ts";
+import { createZip, readZip } from "../src/core/epub/zip.ts";
+import { fixtureEditions } from "./fixtures/editions.ts";
+import { assertWellFormedXml } from "./support/xml.ts";
+
+const [newsletters, volumes] = fixtureEditions();
+
+describe("zip writer", () => {
+  test("mimetype is the first entry, stored uncompressed", () => {
+    const zip = Buffer.from(
+      createZip([
+        { name: "mimetype", data: "application/epub+zip", store: true },
+        { name: "a.txt", data: "hello ".repeat(100) },
+      ]),
+    );
+    // Local header: signature, then method 0 (stored) at offset 8, name at 30.
+    expect(zip.readUInt32LE(0)).toBe(0x04034b50);
+    expect(zip.readUInt16LE(8)).toBe(0);
+    expect(zip.subarray(30, 38).toString()).toBe("mimetype");
+    expect(zip.subarray(38, 58).toString()).toBe("application/epub+zip");
+    const files = readZip(zip);
+    expect(files.get("a.txt")?.toString()).toBe("hello ".repeat(100));
+  });
+
+  test("refuses duplicate names", () => {
+    expect(() =>
+      createZip([
+        { name: "a", data: "1" },
+        { name: "a", data: "2" },
+      ]),
+    ).toThrow(/Duplicate/);
+  });
+});
+
+describe("EPUB builder", () => {
+  const [epub] = buildEdition(newsletters.options);
+  const files = readZip(epub.bytes);
+
+  test("has the EPUB 3 package files", () => {
+    expect([...files.keys()][0]).toBe("mimetype");
+    expect(files.get("META-INF/container.xml")?.toString()).toContain("full-path=");
+    const opf = [...files.entries()].find(([n]) => n.endsWith(".opf"))?.[1].toString() ?? "";
+    expect(opf).toContain(`version="3.0"`);
+    expect(opf).toMatch(/<dc:title[^>]*>Morning newsletters · 2026-12-05 01:00<\/dc:title>/);
+    expect(opf).toMatch(
+      /<meta property="dcterms:modified">\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ<\/meta>/,
+    );
+    expect([...files.keys()].some((n) => n.endsWith("nav.xhtml"))).toBe(true);
+  });
+
+  test("every XHTML document is well-formed", () => {
+    const docs = [...files.entries()].filter(([n]) => /\.(xhtml|opf|xml)$/.test(n));
+    expect(docs.length).toBeGreaterThan(4);
+    for (const [name, data] of docs) {
+      try {
+        assertWellFormedXml(data.toString());
+      } catch (error) {
+        throw new Error(`${name}: ${(error as Error).message}`, { cause: error });
+      }
+    }
+  });
+
+  test("chapters are grouped by source and images are embedded", () => {
+    const nav = [...files.entries()].find(([n]) => n.endsWith("nav.xhtml"))?.[1].toString() ?? "";
+    expect(nav.indexOf("Gardening Weekly")).toBeLessThan(nav.indexOf("Essays"));
+    expect(nav).toContain("On writing well &amp; other &lt;things&gt;");
+    const images = [...files.keys()].filter((n) => n.includes("images/"));
+    expect(images).toHaveLength(1); // the cid: photo and the logo are the same bytes
+    const chapter =
+      [...files.entries()].find(([, d]) => d.toString().includes("This week in"))?.[1].toString() ??
+      "";
+    expect(chapter).toMatch(/<img src="\.\.\/images\/[0-9a-f]{16}\.png"/);
+    expect(chapter).not.toMatch(/list-manage\.com\/track|<script|javascript:/);
+  });
+
+  test("the title and filename carry the date and time", () => {
+    expect(epub.title).toBe("Morning newsletters · 2026-12-05 01:00");
+    expect(epub.filename).toBe("morning-newsletters-2026-12-05-0100.epub");
+    expect(editionTitle("X", new Date("2026-01-01T00:00:00Z"), "Asia/Tokyo")).toBe(
+      "X · 2026-01-01 09:00",
+    );
+    expect(slugify("Café Société!")).toBe("cafe-societe");
+  });
+
+  test("splits into numbered volumes under the size cap", () => {
+    const parts = buildEdition(volumes.options);
+    expect(parts.length).toBeGreaterThan(1);
+    parts.forEach((p, i) => {
+      expect(p.bytes.byteLength).toBeLessThanOrEqual(12_000);
+      expect(p).toMatchObject({ volume: i + 1, volumes: parts.length });
+      expect(p.title).toContain(`(${i + 1} of ${parts.length})`);
+    });
+    const ids = parts.flatMap((p) =>
+      [...readZip(p.bytes).values()]
+        .map((d) => /Long item (\d+)/.exec(d.toString())?.[1])
+        .filter(Boolean),
+    );
+    expect(new Set(ids).size).toBe(6);
+  });
+
+  test("an item too large for any volume is an error", () => {
+    expect(() => buildEdition({ ...volumes.options, maxBytes: 2_000 })).toThrow(EpubTooLargeError);
+  });
+});

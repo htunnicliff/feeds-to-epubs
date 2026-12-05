@@ -40,6 +40,21 @@ jobs:
       - run: vp check
       - run: vp test
       - run: vp run build
+
+      # epubcheck's release isn't signed or checksummed upstream; the hash
+      # pins the file first downloaded, so a swapped asset fails the build.
+      - name: Install epubcheck
+        env:
+          EPUBCHECK_VERSION: 5.3.0
+          EPUBCHECK_SHA256: 6c07e68584b2e2ce2f89fe06e1246dfead3eb36b46b340e7d93524f29dcff6c5
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/epubcheck.zip" \
+            "https://github.com/w3c/epubcheck/releases/download/v${EPUBCHECK_VERSION}/epubcheck-${EPUBCHECK_VERSION}.zip"
+          echo "${EPUBCHECK_SHA256}  $RUNNER_TEMP/epubcheck.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/epubcheck.zip" -d "$RUNNER_TEMP"
+          java -version
+          echo "EPUBCHECK_JAR=$RUNNER_TEMP/epubcheck-${EPUBCHECK_VERSION}/epubcheck.jar" >> "$GITHUB_ENV"
+      - run: vp run epubcheck
       - run: vp pm audit --level high
 
       - name: Save Vite Task cache
