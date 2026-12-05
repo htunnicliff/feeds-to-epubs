@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { createRecoveryInvite, createSignupInvite, revokeSessions } from "../auth/ops.ts";
 import type { Db } from "../db/db.ts";
+import type { SecretStore } from "../plugins/secrets.ts";
 
 export const USAGE = `Usage: node src/cli.ts <command> [options]
 
@@ -8,6 +9,7 @@ Commands:
   invite [--email <address>] [--admin]   Create a signup invite and print its URL
   recover <email>                        Create a recovery invite for a user who lost their passkeys
   revoke-sessions <email>                Sign a user out everywhere
+  rotate-key                             Re-encrypt plugin secrets under the current PLUGIN_MASTER_KEY
   help                                   Show this message
 
 Invites expire after 48 hours and work once.`;
@@ -15,6 +17,8 @@ Invites expire after 48 hours and work once.`;
 export interface CliDeps {
   db: Db;
   publicUrl: URL;
+  /** Opens the plugin secret store (reads PLUGIN_MASTER_KEY); only rotate-key needs it. */
+  secretStore?: () => SecretStore;
   out: (line: string) => void;
   err: (line: string) => void;
 }
@@ -50,6 +54,20 @@ export function runCli(argv: string[], deps: CliDeps): number {
         const email = onePositional(rest, "revoke-sessions <email>");
         const n = revokeSessions(deps.db, email);
         deps.out(`Revoked ${n} session${n === 1 ? "" : "s"} for ${email.trim().toLowerCase()}.`);
+        return 0;
+      }
+      case "rotate-key": {
+        if (!deps.secretStore) throw new Error("PLUGIN_MASTER_KEY is not available");
+        const { updated, unreadable } = deps.secretStore().reencrypt();
+        deps.out(
+          `Re-encrypted ${updated} plugin secret${updated === 1 ? "" : "s"} under the current key.`,
+        );
+        if (unreadable) {
+          deps.err(
+            `${unreadable} secret${unreadable === 1 ? " uses" : "s use"} a key that isn't in PLUGIN_MASTER_KEY; users must enter ${unreadable === 1 ? "it" : "them"} again.`,
+          );
+          return 1;
+        }
         return 0;
       }
       case "help":

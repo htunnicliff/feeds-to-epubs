@@ -74,7 +74,7 @@ pulumi config set --secret ghcr.pullToken   # classic PAT with read:packages (st
 | `better-auth-secret` | `BETTER_AUTH_SECRET`: signs session cookies and tokens            |
 | `plugin-master-key`  | `PLUGIN_MASTER_KEY`: encrypts stored plugin secrets (AES-256-GCM) |
 
-To rotate one, replace the resource and redeploy:
+To rotate the tunnel or Better Auth secret, replace the resource and redeploy:
 
 ```sh
 pulumi up --replace "$(pulumi stack --show-urns | grep -o 'urn:[^ ]*RandomBytes::better-auth-secret')"
@@ -82,7 +82,15 @@ pulumi up --replace "$(pulumi stack --show-urns | grep -o 'urn:[^ ]*RandomBytes:
 
 - **better-auth-secret:** everyone is signed out; nothing else changes.
 - **tunnel-secret:** the tunnel is recreated with the new secret and the Pi gets a new token on the same deploy.
-- **plugin-master-key:** stored plugin secrets (API tokens) were encrypted with the old key. Re-encrypt them _before_ the new key goes live: run the app's key-rotation command with both keys (`node src/cli.ts rotate-key`, see #29), then deploy. Otherwise every saved token has to be entered again.
+
+The plugin master key rotates by generation, so saved plugin secrets (API tokens) survive:
+
+```sh
+pulumi config set pluginKeyGeneration 2   # one more than the current value (default 1)
+pulumi up
+```
+
+Pulumi creates a new key and deploys a keyring with the new key first and the previous generation's key after it. On boot the app re-encrypts every stored secret under the new key and logs `plugin secrets re-encrypted`. The next bump drops the oldest key. To re-run the re-encryption by hand: `docker compose exec app node src/cli.ts rotate-key`. Don't use `--replace` on a plugin key: that discards the old key, and every saved token would have to be entered again.
 
 ## Image
 

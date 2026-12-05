@@ -9,6 +9,7 @@ import { migrate } from "./db/migrate.ts";
 import { createNodeServer } from "./http/node-adapter.ts";
 import { createLogger } from "./log.ts";
 import { createRegistry } from "./plugins/registry.ts";
+import { SecretStore } from "./plugins/secrets.ts";
 import { loadAssets } from "./web/assets.ts";
 
 const log = createLogger();
@@ -23,6 +24,11 @@ await migrateAuth(authDeps);
 const applied = migrate(db);
 if (applied.length) log.info("migrations applied", { versions: applied });
 ensureFirstAdminInvite(db, config.publicUrl, log);
+
+const secrets = new SecretStore(db, config.pluginKeys);
+// After a key rotation, move records from the previous key to the current one.
+const rotated = secrets.reencrypt();
+if (rotated.updated || rotated.unreadable) log.warn("plugin secrets re-encrypted", rotated);
 
 const auth = createAuth(authDeps);
 const assets = loadAssets(config.webDir, { dev: config.webDev, log });

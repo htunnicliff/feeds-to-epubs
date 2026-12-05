@@ -9,6 +9,8 @@ export interface StackConfig {
   };
   /** Public hostname, e.g. feeds.example.com */
   hostname: string;
+  /** Bump by one to rotate PLUGIN_MASTER_KEY (see README). Default 1. */
+  pluginKeyGeneration: number;
   pi: {
     host: string;
     user: string;
@@ -52,6 +54,12 @@ export function loadConfig(): StackConfig {
       ),
       zoneId: check("zoneId", app.require("zoneId"), /^[0-9a-f]{32}$/, "32 hex characters"),
     },
+    pluginKeyGeneration: (() => {
+      const gen = app.getNumber("pluginKeyGeneration") ?? 1;
+      if (!Number.isInteger(gen) || gen < 1)
+        throw new Error(`Config pluginKeyGeneration=${gen} must be a positive integer`);
+      return gen;
+    })(),
     hostname: check(
       "hostname",
       app.require("hostname").toLowerCase(),

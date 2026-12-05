@@ -8,7 +8,7 @@ import { buildImage } from "./image.ts";
 import { createSecrets } from "./secrets.ts";
 
 const config = loadConfig();
-const secrets = createSecrets();
+const secrets = createSecrets({ pluginKeyGeneration: config.pluginKeyGeneration });
 const tunnel = createTunnel(config, secrets.tunnelSecret);
 const image = buildImage(config);
 const bootstrap = bootstrapHost(config);

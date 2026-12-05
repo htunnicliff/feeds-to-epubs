@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseKeyring } from "./plugins/secrets.ts";
 
 export interface AppConfig {
   /** Public origin of the app, e.g. `https://feeds.example.com`. */
@@ -14,6 +15,8 @@ export interface AppConfig {
   webDev: boolean;
   /** Signs Better Auth cookies and tokens. */
   betterAuthSecret: string;
+  /** Plugin secret keyring: current key first, then previous keys (see parseKeyring). */
+  pluginKeys: Buffer[];
   /** Trust `CF-Connecting-IP` for the client address (only safe behind cloudflared). */
   trustCfConnectingIp: boolean;
   /** Maximum accepted request body, in bytes. */
@@ -52,8 +55,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (!betterAuthSecret || betterAuthSecret.length < 32) {
     throw new Error("BETTER_AUTH_SECRET is missing or shorter than 32 characters");
   }
+  const keyring = readSecret("PLUGIN_MASTER_KEY", env);
+  if (!keyring) throw new Error("PLUGIN_MASTER_KEY is missing");
   return {
     betterAuthSecret,
+    pluginKeys: parseKeyring(keyring),
     publicUrl: new URL(publicUrl.origin),
     host: env.HOST ?? "0.0.0.0",
     port: Number(env.PORT ?? 3000),

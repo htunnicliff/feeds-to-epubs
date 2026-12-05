@@ -72,7 +72,8 @@ To work on the client with hot reload, run the server against the Vite dev serve
 ```sh
 # terminal 1: the server, loading the client from vp dev
 cd packages/server
-BETTER_AUTH_SECRET=$(openssl rand -base64 32) DATA_DIR=../../data PUBLIC_URL=http://localhost:5173 \
+export BETTER_AUTH_SECRET=$(openssl rand -base64 32) PLUGIN_MASTER_KEY=$(openssl rand -hex 32)
+DATA_DIR=../../data PUBLIC_URL=http://localhost:5173 \
   TRUST_CF_CONNECTING_IP=false WEB_DEV=true node src/main.ts
 
 # terminal 2: vp dev proxies pages and /api to the server
