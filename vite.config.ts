@@ -26,6 +26,11 @@ export default defineConfig({
     },
     overrides: [
       {
+        // Pulumi resources are constructed for their side effects.
+        files: ["infra/**"],
+        rules: { "no-new": "off" },
+      },
+      {
         files: ["**/test/**", "**/*.test.ts"],
         rules: { "typescript/no-explicit-any": "off" },
       },

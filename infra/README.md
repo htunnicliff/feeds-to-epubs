@@ -83,3 +83,14 @@ pulumi up --replace "$(pulumi stack --show-urns | grep -o 'urn:[^ ]*RandomBytes:
 - **better-auth-secret:** everyone is signed out; nothing else changes.
 - **tunnel-secret:** the tunnel is recreated with the new secret and the Pi gets a new token on the same deploy.
 - **plugin-master-key:** stored plugin secrets (API tokens) were encrypted with the old key. Re-encrypt them _before_ the new key goes live: run the app's key-rotation command with both keys (`node src/cli.ts rotate-key`, see #29), then deploy. Otherwise every saved token has to be entered again.
+
+## Image
+
+`image.ts` builds the repo's `Dockerfile` for `linux/arm64` with `@pulumi/docker-build` and pushes it to private GHCR, with a registry build cache (`:buildcache`). It exports the image **digest**, and the Pi deploys `ghcr.io/<owner>/<name>@sha256:...`, never a mutable tag. The build needs Docker with buildx; on an amd64 machine it also needs QEMU binfmt for arm64 (Docker Desktop includes it; on Linux, `docker run --privileged --rm tonistiigi/binfmt --install arm64`).
+
+Two GHCR tokens (classic PATs, since fine-grained tokens can't use GHCR yet):
+
+- `ghcr.pushToken`: `write:packages`, used only on the machine running `pulumi up`.
+- `ghcr.pullToken`: `read:packages` only, stored on the Pi for `docker login`.
+
+If you'd rather not use a registry, the alternative is `docker save | ssh pi docker load` through a `remote.Command` (slower deploys); not implemented.
