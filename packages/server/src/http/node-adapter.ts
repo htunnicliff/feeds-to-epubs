@@ -77,6 +77,9 @@ export function createNodeServer(opts: NodeServerOptions): Server {
       "unknown";
     try {
       const request = toRequest(req, opts.publicUrl, opts.maxBodyBytes);
+      // Downstream (incl. Better Auth's rate limiter) reads the client IP from
+      // this header, so it always holds the address we decided to trust.
+      request.headers.set("cf-connecting-ip", ip);
       const response = await opts.handler(request, { ip });
       await writeResponse(res, response, req.method === "HEAD");
     } catch (err) {

@@ -2,7 +2,10 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vite-plus/test";
-import { loadConfig, readSecret } from "../src/config.ts";
+import { loadConfig as load, readSecret } from "../src/config.ts";
+
+const SECRET = { BETTER_AUTH_SECRET: "x".repeat(40), SECRETS_DIR: "/nonexistent" };
+const loadConfig = (env: NodeJS.ProcessEnv) => load({ ...SECRET, ...env });
 
 describe("config", () => {
   test("defaults", () => {
@@ -10,6 +13,13 @@ describe("config", () => {
     expect(c.publicUrl.origin).toBe("http://localhost:3000");
     expect(c.port).toBe(3000);
     expect(c.dataDir).toBe("/data");
+  });
+
+  test("requires a long enough BETTER_AUTH_SECRET", () => {
+    expect(() => load({ SECRETS_DIR: "/nonexistent" })).toThrow(/BETTER_AUTH_SECRET/);
+    expect(() => load({ SECRETS_DIR: "/nonexistent", BETTER_AUTH_SECRET: "short" })).toThrow(
+      /BETTER_AUTH_SECRET/,
+    );
   });
 
   test("requires https for non-local hosts", () => {

@@ -64,8 +64,13 @@ jobs:
         run: |
           docker volume create data
           docker run --rm -v data:/data --entrypoint sh feeds-to-epubs:ci -c 'test -w /data'
+          mkdir -p secrets
+          openssl rand -base64 32 > secrets/better_auth_secret
+          openssl rand -hex 32 > secrets/plugin_master_key
+          sudo chown 10001:10001 secrets/*
+          sudo chmod 0400 secrets/*
           docker run -d --name app --read-only --cap-drop ALL --security-opt no-new-privileges:true \
-            --tmpfs /tmp -v data:/data feeds-to-epubs:ci
+            --tmpfs /tmp -v data:/data -v "$PWD/secrets:/run/secrets:ro" feeds-to-epubs:ci
           for i in $(seq 1 30); do
             status=$(docker inspect -f '{{.State.Health.Status}}' app)
             echo "health: $status"

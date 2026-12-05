@@ -1,6 +1,7 @@
 // Entry point. Runs directly on Node 26 with type stripping: `node src/main.ts`.
 import path from "node:path";
 import { createApp } from "./app.ts";
+import { createAuth, migrateAuth } from "./auth/auth.ts";
 import { loadConfig } from "./config.ts";
 import { openDb } from "./db/db.ts";
 import { migrate } from "./db/migrate.ts";
@@ -10,10 +11,14 @@ import { createLogger } from "./log.ts";
 const log = createLogger();
 const config = loadConfig();
 const db = openDb(path.join(config.dataDir, "app.db"));
+const authDeps = { db, log, publicUrl: config.publicUrl, secret: config.betterAuthSecret };
+// Better Auth's tables first: app tables reference "user".
+await migrateAuth(authDeps);
 const applied = migrate(db);
 if (applied.length) log.info("migrations applied", { versions: applied });
 
-const app = createApp({ db, log, publicUrl: config.publicUrl });
+const auth = createAuth(authDeps);
+const app = createApp({ db, auth, log, publicUrl: config.publicUrl });
 const server = createNodeServer({
   handler: app.fetch,
   publicUrl: config.publicUrl,

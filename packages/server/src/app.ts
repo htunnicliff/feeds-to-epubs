@@ -1,3 +1,4 @@
+import { type Auth, isPublicAuthRoute } from "./auth/auth.ts";
 import type { Db } from "./db/db.ts";
 import { HttpError, json, text } from "./http/body.ts";
 import { Router, type RequestInfo } from "./http/router.ts";
@@ -6,6 +7,7 @@ import type { Logger } from "./log.ts";
 
 export interface AppDeps {
   db: Db;
+  auth: Auth;
   log: Logger;
   publicUrl: URL;
 }
@@ -31,6 +33,14 @@ export function createApp(deps: AppDeps): App {
   router.get("/healthz", () =>
     dbHealthy(deps.db) ? json({ status: "ok" }) : json({ status: "unavailable" }, { status: 503 }),
   );
+
+  // Better Auth: only allowlisted endpoints are reachable.
+  router.add("GET", "/api/auth/*", authRoute);
+  router.add("POST", "/api/auth/*", authRoute);
+  async function authRoute({ req, url }: { req: Request; url: URL }): Promise<Response> {
+    if (!isPublicAuthRoute(req.method, url.pathname)) return text("Not found", 404);
+    return deps.auth.handler(req);
+  }
 
   async function handle(req: Request, info: RequestInfo): Promise<Response> {
     const url = new URL(req.url);

@@ -1,30 +1,21 @@
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { createApp } from "../src/app.ts";
-import { openDb } from "../src/db/db.ts";
-import { migrate } from "../src/db/migrate.ts";
 import { readForm, readJson, readText } from "../src/http/body.ts";
 import { createNodeServer } from "../src/http/node-adapter.ts";
 import { createLogger, silentLogger } from "../src/log.ts";
-
-const publicUrl = new URL("https://feeds.example.com");
-
-function makeApp() {
-  const db = openDb(":memory:");
-  migrate(db);
-  return { db, app: createApp({ db, log: silentLogger, publicUrl }) };
-}
+import { makeTestApp as makeApp, publicUrl } from "./helpers.ts";
 
 describe("health", () => {
   test("GET /healthz is 200 when the database answers", async () => {
-    const { app } = makeApp();
+    const { app } = await makeApp();
     const res = await app.fetch(new Request("https://feeds.example.com/healthz"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ status: "ok" });
   });
 
   test("GET /healthz is 503 when the database is closed", async () => {
-    const { app, db } = makeApp();
+    const { app, db } = await makeApp();
     db.close();
     const res = await app.fetch(new Request("https://feeds.example.com/healthz"));
     expect(res.status).toBe(503);
@@ -33,7 +24,7 @@ describe("health", () => {
 
 describe("responses", () => {
   test("carry default security headers", async () => {
-    const { app } = makeApp();
+    const { app } = await makeApp();
     const res = await app.fetch(new Request("https://feeds.example.com/healthz"));
     expect(res.headers.get("content-security-policy")).toContain("default-src 'self'");
     expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
@@ -43,7 +34,7 @@ describe("responses", () => {
   });
 
   test("404 and 405", async () => {
-    const { app } = makeApp();
+    const { app } = await makeApp();
     expect((await app.fetch(new Request("https://feeds.example.com/nope"))).status).toBe(404);
     const res = await app.fetch(
       new Request("https://feeds.example.com/healthz", { method: "POST" }),
@@ -54,8 +45,13 @@ describe("responses", () => {
 
   test("handler errors become 500 without leaking details", async () => {
     const lines: string[] = [];
-    const db = openDb(":memory:");
-    const app = createApp({ db, log: createLogger({ write: (l) => lines.push(l) }), publicUrl });
+    const { db, auth } = await makeApp();
+    const app = createApp({
+      db,
+      auth,
+      log: createLogger({ write: (l) => lines.push(l) }),
+      publicUrl,
+    });
     app.router.get("/boom", () => {
       throw new Error("secret detail");
     });
@@ -94,8 +90,8 @@ describe("body helpers", () => {
   });
 });
 
-describe("node server", () => {
-  const { app } = makeApp();
+describe("node server", async () => {
+  const { app } = await makeApp();
   app.router.post("/echo", async ({ req, info }) => new Response(`${info.ip}:${await req.text()}`));
   const server = createNodeServer({
     handler: app.fetch,

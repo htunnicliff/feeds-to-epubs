@@ -8,6 +8,9 @@
     "start": "node src/main.ts",
     "cli": "node src/cli.ts"
   },
+  "dependencies": {
+    "better-auth": "catalog:"
+  },
   "devDependencies": {
     "@types/node": "catalog:",
     "typescript": "catalog:",

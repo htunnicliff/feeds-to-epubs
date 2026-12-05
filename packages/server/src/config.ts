@@ -10,6 +10,8 @@ export interface AppConfig {
   dataDir: string;
   /** Directory holding the built web client (`packages/web/dist`). */
   webDir: string;
+  /** Signs Better Auth cookies and tokens. */
+  betterAuthSecret: string;
   /** Trust `CF-Connecting-IP` for the client address (only safe behind cloudflared). */
   trustCfConnectingIp: boolean;
   /** Maximum accepted request body, in bytes. */
@@ -44,7 +46,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (publicUrl.protocol !== "https:" && !isLocal) {
     throw new Error("PUBLIC_URL must be https unless it points at localhost");
   }
+  const betterAuthSecret = readSecret("BETTER_AUTH_SECRET", env);
+  if (!betterAuthSecret || betterAuthSecret.length < 32) {
+    throw new Error("BETTER_AUTH_SECRET is missing or shorter than 32 characters");
+  }
   return {
+    betterAuthSecret,
     publicUrl: new URL(publicUrl.origin),
     host: env.HOST ?? "0.0.0.0",
     port: Number(env.PORT ?? 3000),
