@@ -1,0 +1,12 @@
+name: feeds-to-epubs
+description: Cloudflare Tunnel + DNS, and deploys to a Raspberry Pi over SSH
+main: index.ts
+runtime:
+  name: nodejs
+  options:
+    packagemanager: pnpm
+    # Node 26 runs the .ts sources directly with type stripping, like the
+    # server. (TypeScript 7 has no JS compiler API for ts-node to use.)
+    typescript: false
+# State lives in Cloudflare R2 (issue #2). The bucket URL includes the
+# account id, so it's given per machine with PULUMI_BACKEND_URL; see README.

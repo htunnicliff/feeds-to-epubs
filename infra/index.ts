@@ -1,2 +1,6 @@
-// Pulumi program (never shipped in the image). Resources are added in #14–#19.
-export const project = "feeds-to-epubs";
+// Pulumi program for feeds-to-epubs. Never shipped in the image.
+import { loadConfig } from "./config.ts";
+
+const config = loadConfig();
+
+export const hostname = config.hostname;

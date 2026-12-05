@@ -1,0 +1,65 @@
+# infra
+
+Pulumi program (TypeScript, run directly by Node 26) that manages Cloudflare and deploys the app to a Raspberry Pi over SSH. Run `pulumi up` from a machine on the home LAN: it connects to the Pi by SSH.
+
+## One-time setup
+
+### 1. State backend: Cloudflare R2 (issue #2)
+
+Create these by hand once (the backend can't create itself):
+
+1. An R2 bucket, e.g. `feeds-to-epubs-pulumi`.
+2. An R2 API token with **Object Read & Write** on that bucket only. Note its access key id and secret.
+
+Then, in your shell (or a local, untracked env file):
+
+```sh
+export AWS_ACCESS_KEY_ID=<r2 access key id>
+export AWS_SECRET_ACCESS_KEY=<r2 secret access key>
+export PULUMI_BACKEND_URL="s3://feeds-to-epubs-pulumi?endpoint=<ACCOUNT_ID>.r2.cloudflarestorage.com&region=auto&s3ForcePathStyle=true"
+export PULUMI_CONFIG_PASSPHRASE_FILE=~/.config/feeds-to-epubs/pulumi-passphrase
+pulumi login
+```
+
+Secrets in the stack are encrypted with the passphrase provider. **Back up the passphrase** (e.g. in your password manager): without it the stack's secrets can't be decrypted.
+
+```sh
+cd infra
+pulumi stack init prod --secrets-provider passphrase
+```
+
+### 2. Cloudflare API token
+
+Create a custom token at _My Profile → API Tokens → Create Token_ with only:
+
+| Scope                       | Permission                                                 |
+| --------------------------- | ---------------------------------------------------------- |
+| Account → Cloudflare Tunnel | Edit                                                       |
+| Zone → DNS                  | Edit (only the app's zone)                                 |
+| Zone → Zone WAF             | Edit (only the app's zone; for the rate-limit rule in #46) |
+
+No Access permissions are needed: Cloudflare Access is not used (issue #3).
+
+### 3. Stack configuration
+
+```sh
+pulumi config set --secret cloudflare:apiToken        # the token above
+pulumi config set accountId <cloudflare account id>
+pulumi config set zoneId <zone id>
+pulumi config set hostname feeds.example.com
+pulumi config set pi.host 192.168.1.50
+pulumi config set pi.user pi
+pulumi config set --secret pi.sshKey < ~/.ssh/feeds_pi   # private key (see step 0 in #18)
+pulumi config set pi.lanCidr 192.168.1.0/24
+pulumi config set ghcr.repo ghcr.io/<owner>/feeds-to-epubs
+pulumi config set --secret ghcr.pushToken   # classic PAT with write:packages (this machine only)
+pulumi config set --secret ghcr.pullToken   # classic PAT with read:packages (stored on the Pi)
+```
+
+`pulumi preview` should then run cleanly against the empty stack.
+
+## Type checking
+
+`vp check` type-checks `infra/` with the rest of the workspace. Keep the code to erasable TypeScript (no enums, namespaces or parameter properties), since Node strips the types at run time.
+
+`infra/Pulumi.prod.yaml` (your stack config) is gitignored because it holds account ids and encrypted secrets. Back it up alongside the passphrase.

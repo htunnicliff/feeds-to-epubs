@@ -34,3 +34,7 @@ dist-ssr
 secrets/
 cloudflared.env
 data/
+
+# Stack config holds account ids and passphrase-encrypted secrets; keep it
+# out of the repo (back it up with the passphrase).
+infra/Pulumi.*.yaml
