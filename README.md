@@ -61,6 +61,26 @@ IMAGE=feeds-to-epubs:dev PUBLIC_URL=http://localhost:3000 \
 
 CI builds the image natively on an arm64 runner and checks that it runs read-only and becomes healthy.
 
+## Web client
+
+Pages are rendered on the server with a tagged-template helper (`packages/server/src/web/html.ts`) that escapes every interpolation unless it is itself `html`. The CSP is strict: `script-src 'self'` and `style-src 'self'`, no inline scripts or handlers.
+
+`packages/web` bundles the Better Auth client and its passkey plugin with `vp build` into hashed files in `dist/assets`. The server reads `dist/.vite/manifest.json` to link them and serves `/assets/*` with `cache-control: immutable`.
+
+To work on the client with hot reload, run the server against the Vite dev server, then open http://localhost:5173 (not :3000, because passkeys are bound to the public origin):
+
+```sh
+# terminal 1: the server, loading the client from vp dev
+cd packages/server
+BETTER_AUTH_SECRET=$(openssl rand -base64 32) DATA_DIR=../../data PUBLIC_URL=http://localhost:5173 \
+  TRUST_CF_CONNECTING_IP=false WEB_DEV=true node src/main.ts
+
+# terminal 2: vp dev proxies pages and /api to the server
+vp run dev
+```
+
+The first boot logs an admin invite URL. `WEB_DEV=true` loosens `style-src` for Vite's injected styles; never set it in production.
+
 ## Accounts and the operator CLI
 
 There is no open sign-up. Every account starts from a one-time invite link (valid 48 hours) and registers a passkey; there are no passwords.

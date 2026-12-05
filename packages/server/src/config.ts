@@ -10,6 +10,8 @@ export interface AppConfig {
   dataDir: string;
   /** Directory holding the built web client (`packages/web/dist`). */
   webDir: string;
+  /** Load the client from the `vp dev` server (`WEB_DEV=true`); local development only. */
+  webDev: boolean;
   /** Signs Better Auth cookies and tokens. */
   betterAuthSecret: string;
   /** Trust `CF-Connecting-IP` for the client address (only safe behind cloudflared). */
@@ -57,6 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     port: Number(env.PORT ?? 3000),
     dataDir: env.DATA_DIR ?? "/data",
     webDir: env.WEB_DIR ?? path.resolve(here, "../../web/dist"),
+    webDev: env.WEB_DEV === "true",
     trustCfConnectingIp: (env.TRUST_CF_CONNECTING_IP ?? "true") === "true",
     maxBodyBytes: Number(env.MAX_BODY_BYTES ?? 1024 * 1024),
   };

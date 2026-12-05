@@ -8,6 +8,7 @@ import { openDb } from "./db/db.ts";
 import { migrate } from "./db/migrate.ts";
 import { createNodeServer } from "./http/node-adapter.ts";
 import { createLogger } from "./log.ts";
+import { loadAssets } from "./web/assets.ts";
 
 const log = createLogger();
 const config = loadConfig();
@@ -20,7 +21,8 @@ if (applied.length) log.info("migrations applied", { versions: applied });
 ensureFirstAdminInvite(db, config.publicUrl, log);
 
 const auth = createAuth(authDeps);
-const app = createApp({ db, auth, log, publicUrl: config.publicUrl });
+const assets = loadAssets(config.webDir, { dev: config.webDev, log });
+const app = createApp({ db, auth, log, publicUrl: config.publicUrl, assets });
 const server = createNodeServer({
   handler: app.fetch,
   publicUrl: config.publicUrl,

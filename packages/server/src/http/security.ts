@@ -12,6 +12,12 @@ export const CSP = [
   "frame-ancestors 'none'",
 ].join("; ");
 
+/**
+ * CSP for pages served through `vp dev`: Vite injects imported CSS as
+ * <style> elements and connects a websocket for HMR. Never used in production.
+ */
+export const DEV_CSP = CSP.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'");
+
 export function applySecurityHeaders(headers: Headers, secure: boolean): void {
   if (!headers.has("content-security-policy")) headers.set("content-security-policy", CSP);
   headers.set("x-content-type-options", "nosniff");

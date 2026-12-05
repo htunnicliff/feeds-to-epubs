@@ -54,6 +54,9 @@ describe("Better Auth on node:sqlite", () => {
       "POST /api/auth/passkey/verify-authentication",
       "GET /api/auth/passkey/generate-register-options",
       "POST /api/auth/passkey/verify-registration",
+      "POST /api/auth/passkey/update-passkey",
+      "POST /api/auth/passkey/delete-passkey",
+      "POST /api/auth/revoke-other-sessions",
     ]);
   });
 });

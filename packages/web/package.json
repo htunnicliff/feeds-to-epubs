@@ -8,6 +8,8 @@
     "dev": "vp dev"
   },
   "devDependencies": {
+    "@better-auth/passkey": "catalog:",
+    "better-auth": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"

@@ -4,12 +4,15 @@ import { HttpError, json, text } from "./http/body.ts";
 import { Router, type RequestInfo } from "./http/router.ts";
 import { applySecurityHeaders } from "./http/security.ts";
 import type { Logger } from "./log.ts";
+import type { WebAssets } from "./web/assets.ts";
+import { registerPages } from "./web/pages.ts";
 
 export interface AppDeps {
   db: Db;
   auth: Auth;
   log: Logger;
   publicUrl: URL;
+  assets: WebAssets;
 }
 
 export interface App {
@@ -41,6 +44,8 @@ export function createApp(deps: AppDeps): App {
     if (!isPublicAuthRoute(req.method, url.pathname)) return text("Not found", 404);
     return deps.auth.handler(req);
   }
+
+  registerPages(router, deps);
 
   async function handle(req: Request, info: RequestInfo): Promise<Response> {
     const url = new URL(req.url);

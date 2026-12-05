@@ -1,2 +1,27 @@
-// Browser client for server-rendered pages. Auth flows are added in M2.
-document.documentElement.dataset.js = "1";
+// Browser client for the server-rendered pages. Each page picks its module
+// from <body data-page>. No inline scripts: the CSP is `script-src 'self'`.
+import "./style.css";
+import { authClient } from "./auth-client.ts";
+import { accountPage } from "./pages/account.ts";
+import { invitePage } from "./pages/invite.ts";
+import { signInPage } from "./pages/sign-in.ts";
+
+const pages: Record<string, () => void> = {
+  "sign-in": signInPage,
+  invite: invitePage,
+  account: accountPage,
+};
+
+function start(): void {
+  document.documentElement.dataset.js = "1";
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-action=sign-out]")) {
+    button.addEventListener("click", () => {
+      button.disabled = true;
+      void authClient.signOut().finally(() => window.location.assign("/sign-in"));
+    });
+  }
+  pages[document.body.dataset.page ?? ""]?.();
+}
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+else start();

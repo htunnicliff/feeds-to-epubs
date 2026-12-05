@@ -3,6 +3,7 @@ import { type AuthDeps, createAuth, migrateAuth } from "../src/auth/auth.ts";
 import { openDb } from "../src/db/db.ts";
 import { migrate } from "../src/db/migrate.ts";
 import { type Logger, silentLogger } from "../src/log.ts";
+import { staticAssets } from "../src/web/assets.ts";
 import type { CookieJar, VirtualAuthenticator } from "./webauthn.ts";
 
 export const ORIGIN = "https://feeds.example.com";
@@ -17,7 +18,13 @@ export async function makeTestApp(opts: { log?: Logger } = {}) {
   await migrateAuth(authDeps);
   migrate(db);
   const auth = createAuth(authDeps);
-  const app = createApp({ db, auth, log, publicUrl });
+  const app = createApp({
+    db,
+    auth,
+    log,
+    publicUrl,
+    assets: staticAssets(["/assets/app-test.js"], ["/assets/app-test.css"]),
+  });
   return { db, auth, app, authDeps };
 }
 

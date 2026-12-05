@@ -7,6 +7,7 @@ import { admin } from "better-auth/plugins";
 import type { Db } from "../db/db.ts";
 import * as z from "zod";
 import type { Logger } from "../log.ts";
+import { accountGuardsPlugin } from "./guards.ts";
 import { consumeInvite, findLiveInvite, invitesPlugin, setInviteUsedBy } from "./invites.ts";
 
 /**
@@ -173,6 +174,7 @@ export function authOptions({ db, publicUrl, secret, log, appName = "Feeds to EP
         },
       }),
       invitesPlugin(db, publicUrl),
+      accountGuardsPlugin(db),
     ],
   } satisfies BetterAuthOptions;
 }
@@ -201,6 +203,10 @@ export const PUBLIC_AUTH_ROUTES: ReadonlyArray<readonly [method: string, path: s
   ["POST", "/api/auth/passkey/verify-authentication"],
   ["GET", "/api/auth/passkey/generate-register-options"],
   ["POST", "/api/auth/passkey/verify-registration"],
+  // Signed-in account management (each endpoint requires a session).
+  ["POST", "/api/auth/passkey/update-passkey"],
+  ["POST", "/api/auth/passkey/delete-passkey"],
+  ["POST", "/api/auth/revoke-other-sessions"],
 ];
 
 export function isPublicAuthRoute(method: string, pathname: string): boolean {

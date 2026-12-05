@@ -169,6 +169,15 @@ export class CookieJar {
     return [...this.#cookies].map(([k, v]) => `${k}=${v}`).join("; ");
   }
 
+  /** Seed the jar from a Cookie header value (`a=1; b=2`). */
+  with(cookieHeader: string): this {
+    for (const pair of cookieHeader.split(";")) {
+      const eq = pair.indexOf("=");
+      if (eq > 0) this.#cookies.set(pair.slice(0, eq).trim(), pair.slice(eq + 1).trim());
+    }
+    return this;
+  }
+
   has(name: string): boolean {
     return this.#cookies.has(name);
   }

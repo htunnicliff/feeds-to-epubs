@@ -4,6 +4,7 @@ import { createApp } from "../src/app.ts";
 import { readForm, readJson, readText } from "../src/http/body.ts";
 import { createNodeServer } from "../src/http/node-adapter.ts";
 import { createLogger, silentLogger } from "../src/log.ts";
+import { staticAssets } from "../src/web/assets.ts";
 import { makeTestApp as makeApp, publicUrl } from "./helpers.ts";
 
 describe("health", () => {
@@ -51,6 +52,7 @@ describe("responses", () => {
       auth,
       log: createLogger({ write: (l) => lines.push(l) }),
       publicUrl,
+      assets: staticAssets(),
     });
     app.router.get("/boom", () => {
       throw new Error("secret detail");
