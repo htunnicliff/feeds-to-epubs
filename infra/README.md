@@ -132,3 +132,5 @@ A second `pulumi up` with nothing changed is a no-op: every step is keyed on its
 cd infra
 pulumi up
 ```
+
+The first deploy logs a one-time admin invite URL. Read it with `ssh <pi> 'cd /opt/feeds-to-epubs && docker compose logs app | grep "first-boot admin invite"'`, or create a fresh one; see "Accounts and the operator CLI" in the root README.

@@ -60,3 +60,21 @@ IMAGE=feeds-to-epubs:dev PUBLIC_URL=http://localhost:3000 \
 ```
 
 CI builds the image natively on an arm64 runner and checks that it runs read-only and becomes healthy.
+
+## Accounts and the operator CLI
+
+There is no open sign-up. Every account starts from a one-time invite link (valid 48 hours) and registers a passkey; there are no passwords.
+
+On first boot, with no users and no live admin invite, the server creates an admin invite and logs its URL once (`"msg":"first-boot admin invite created…"`). Open it to register the first admin. If you miss it or it expires, make another with the CLI.
+
+The CLI works on the same database as the running server. On the Pi, run it inside the app container from `/opt/feeds-to-epubs`:
+
+```sh
+docker compose exec app node src/cli.ts invite                         # signup invite for anyone
+docker compose exec app node src/cli.ts invite --email ada@example.com # email fixed by the invite
+docker compose exec app node src/cli.ts invite --admin                 # admin invite
+docker compose exec app node src/cli.ts recover ada@example.com        # lost passkeys: add a new one
+docker compose exec app node src/cli.ts revoke-sessions ada@example.com
+```
+
+Each invite command prints the URL to send. A recovery invite adds a passkey to the existing account; it does not create a new one. With `compose.dev.yaml`, add `-f compose.yaml -f compose.dev.yaml` after `docker compose`.

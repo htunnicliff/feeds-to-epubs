@@ -2,6 +2,7 @@
 import path from "node:path";
 import { createApp } from "./app.ts";
 import { createAuth, migrateAuth } from "./auth/auth.ts";
+import { ensureFirstAdminInvite } from "./auth/ops.ts";
 import { loadConfig } from "./config.ts";
 import { openDb } from "./db/db.ts";
 import { migrate } from "./db/migrate.ts";
@@ -16,6 +17,7 @@ const authDeps = { db, log, publicUrl: config.publicUrl, secret: config.betterAu
 await migrateAuth(authDeps);
 const applied = migrate(db);
 if (applied.length) log.info("migrations applied", { versions: applied });
+ensureFirstAdminInvite(db, config.publicUrl, log);
 
 const auth = createAuth(authDeps);
 const app = createApp({ db, auth, log, publicUrl: config.publicUrl });
