@@ -118,6 +118,29 @@ interface PreparedChapter {
   body: string;
   images: { path: string; mime: string; data: Uint8Array }[];
   size: number;
+  /** Estimated reading time, in whole minutes (at least 1). */
+  minutes: number;
+}
+
+/** Words per minute for reading-time estimates: a typical adult silent-reading pace. */
+export const WORDS_PER_MINUTE = 230;
+
+/** Reading time for an XHTML fragment, in whole minutes (at least 1). */
+export function readingMinutes(xhtml: string): number {
+  const text = xhtml
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&[#\w]+;/g, " ")
+    .trim();
+  const words = text ? text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length : 0;
+  return Math.max(1, Math.round(words / WORDS_PER_MINUTE));
+}
+
+/** "6 min read", or "about 1 hr 20 min of reading" style totals. */
+export function formatMinutes(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} hr ${m} min` : `${h} hr`;
 }
 
 function assetKey(a: ItemAsset): string {
@@ -165,6 +188,7 @@ function prepareChapter(
     body,
     images: imgs,
     size: Buffer.byteLength(body) + imgs.reduce((s, i) => s + i.data.byteLength, 0),
+    minutes: readingMinutes(body),
   };
 }
 
@@ -187,7 +211,11 @@ ${body}
 function chapterXhtml(ch: PreparedChapter, lang: string, timeZone: string | undefined): string {
   const { item } = ch;
   const stamp = formatStamp(new Date(item.publishedAt), timeZone);
-  const meta = [item.author ? escapeXml(item.author) : null, escapeXml(stamp.date)]
+  const meta = [
+    item.author ? escapeXml(item.author) : null,
+    escapeXml(stamp.date),
+    `${formatMinutes(ch.minutes)} read`,
+  ]
     .filter(Boolean)
     .join(" · ");
   const link =
@@ -255,9 +283,16 @@ function buildVolume(vol: VolumeInput, opts: BuildEditionOptions, modified: Date
     .join("\n");
   const issueLine =
     opts.issue === undefined ? "" : `\n<p class="edition-issue">No. ${opts.issue}</p>`;
+  const chapterCount = sectionPages.reduce((n, s) => n + s.chapters.length, 0);
+  const totalMinutes = sectionPages.reduce(
+    (n, s) => n + s.chapters.reduce((m, c) => m + c.minutes, 0),
+    0,
+  );
+  const summary = `${chapterCount} ${chapterCount === 1 ? "article" : "articles"} · about ${formatMinutes(totalMinutes)} of reading`;
   const titleBody = `<section epub:type="titlepage" class="titlepage">
 <h1>${escapeXml(opts.name)}</h1>
 ${subtitle}${issueLine}
+<p class="edition-summary">${summary}</p>
 </section>`;
   files.push({
     name: "OEBPS/title.xhtml",
@@ -272,7 +307,10 @@ ${sectionPages
   .map(
     (s) => `<h2 class="contents-section">${escapeXml(s.title)}</h2>
 <ol class="contents-list">${s.chapters
-      .map((c) => `<li><a href="${c.file}">${escapeXml(c.item.title)}</a></li>`)
+      .map(
+        (c) =>
+          `<li><a href="${c.file}">${escapeXml(c.item.title)}</a> <span class="contents-time">${formatMinutes(c.minutes)}</span></li>`,
+      )
       .join("")}</ol>`,
   )
   .join("\n")}

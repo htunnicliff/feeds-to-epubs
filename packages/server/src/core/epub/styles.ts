@@ -20,6 +20,8 @@ hr { border: 0; border-top: 1px solid #000; margin: 1.5em 0; }
 .titlepage h1 { font-size: 2em; text-align: center; }
 .edition-date { font-size: 1.1em; margin: 0 0 0.4em; }
 .edition-issue { font-size: 0.9em; font-variant: small-caps; letter-spacing: 0.05em; margin-top: 1.5em; }
+.edition-summary { font-size: 0.9em; font-style: italic; margin-top: 1.5em; }
+.contents-time { font-size: 0.8em; font-style: italic; white-space: nowrap; }
 .contents h1 { margin-top: 0; }
 .contents-section { font-size: 1.1em; margin: 1.2em 0 0.4em; }
 .contents-list { margin: 0; padding-left: 1.4em; }

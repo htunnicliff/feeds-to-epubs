@@ -3,7 +3,9 @@ import {
   buildEdition,
   editionTitle,
   EpubTooLargeError,
+  formatMinutes,
   longDate,
+  readingMinutes,
   slugify,
 } from "../src/core/epub/build.ts";
 import { createZip, readZip } from "../src/core/epub/zip.ts";
@@ -106,6 +108,22 @@ describe("EPUB builder", () => {
       expect(contents).toContain(`<a href="text/${ch}.xhtml">`);
     const opf = files.get("OEBPS/content.opf")?.toString() ?? "";
     expect(opf.indexOf(`idref="title"`)).toBeLessThan(opf.indexOf(`idref="contents"`));
+  });
+
+  test("reading times: per article, in the contents and in total", () => {
+    expect(readingMinutes("<p>word</p>")).toBe(1);
+    expect(readingMinutes(`<p>${"word ".repeat(2300)}</p><img src="x.png" alt=""/>`)).toBe(10);
+    expect(readingMinutes("<p>&amp; — · 1</p>")).toBe(1);
+    expect(formatMinutes(7)).toBe("7 min");
+    expect(formatMinutes(60)).toBe("1 hr");
+    expect(formatMinutes(95)).toBe("1 hr 35 min");
+    expect(files.get("OEBPS/text/c0002.xhtml")?.toString()).toContain(" · 1 min read · ");
+    expect(files.get("OEBPS/contents.xhtml")?.toString()).toContain(
+      `<span class="contents-time">1 min</span>`,
+    );
+    expect(files.get("OEBPS/title.xhtml")?.toString()).toContain(
+      "3 articles · about 3 min of reading",
+    );
   });
 
   test("splits into numbered volumes under the size cap", () => {
