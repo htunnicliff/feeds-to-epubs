@@ -47,6 +47,8 @@ export function createKindleJmapDelivery(deps: { resolver?: Resolver } = {}) {
     config: KindleJmapConfig,
     secrets: [SUBMISSION_TOKEN_SECRET],
     maxBytes: KINDLE_MAX_BYTES,
+    // Kindle fonts have no color emoji; they render as empty boxes.
+    emoji: false,
 
     async send(ctx, cfg, epub) {
       ctx.signal.throwIfAborted();

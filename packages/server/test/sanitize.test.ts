@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
-import { imageRefs, sanitizeHtml } from "../src/core/sanitize.ts";
+import { imageRefs, sanitizeHtml, stripEmoji } from "../src/core/sanitize.ts";
 import { assertWellFormedXml } from "./support/xml.ts";
 
 const fixtureDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/newsletters");
@@ -142,5 +142,24 @@ describe("the test's XML checker", () => {
     expect(() => assertWellFormedXml("<p>")).toThrow(/Unclosed/);
     expect(() => assertWellFormedXml(`<p a="1" a="2"/>`)).toThrow(/Duplicate/);
     expect(() => assertWellFormedXml(`<p>a &amp; <br/> &#160;</p>`)).not.toThrow();
+  });
+});
+
+describe("stripEmoji", () => {
+  test("removes color emoji and keeps symbols e-reader fonts have", () => {
+    expect(stripEmoji("You're in. Ready to start listening? 🎧")).toBe(
+      "You're in. Ready to start listening?",
+    );
+    expect(stripEmoji("📚 Explore our audiobook library")).toBe("Explore our audiobook library");
+    expect(stripEmoji("⬇️ Take your listening offline")).toBe("⬇ Take your listening offline");
+    expect(stripEmoji("Family 👩‍👩‍👧 trip 👍🏽 to 🇯🇵 at 1️⃣ pm")).toBe("Family trip to at pm");
+    expect(stripEmoji("Plain text, 2 + 2 = 4 #1 *ok*")).toBe("Plain text, 2 + 2 = 4 #1 *ok*");
+    expect(stripEmoji("Ünïcode — “quotes” ✓ ☀ 中文")).toBe("Ünïcode — “quotes” ✓ ☀ 中文");
+  });
+
+  test("applies to chapter text when asked", () => {
+    const html = "<h3>🎧 Listen</h3><p>Hi 👋 there</p>";
+    expect(sanitizeHtml(html, { stripEmoji: true })).toBe("<h3> Listen</h3><p>Hi there</p>");
+    expect(sanitizeHtml(html)).toContain("🎧");
   });
 });

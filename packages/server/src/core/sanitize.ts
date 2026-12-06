@@ -28,6 +28,8 @@ export interface SanitizeOptions {
   baseUrl?: string;
   /** Extra tracker hostnames to drop images from. */
   trackerHosts?: readonly string[];
+  /** Remove emoji the reader has no font for (see stripEmoji). */
+  stripEmoji?: boolean;
 }
 
 const VOID = new Set(["br", "hr", "img", "col", "wbr"]);
@@ -514,6 +516,36 @@ function fixContentModel(nodes: SNode[], parent: string | null, phrasingOnly: bo
   return out;
 }
 
+function stripEmojiNodes(nodes: SNode[]): void {
+  for (const n of nodes) {
+    if (n.type === "text") n.value = stripEmoji(n.value, { trim: false });
+    else stripEmojiNodes(n.children);
+  }
+}
+
+// One emoji as the reader sees it: a flag, a keycap, or a pictograph with
+// its skin-tone modifiers, variation selectors and ZWJ-joined parts.
+const EMOJI =
+  /\p{Regional_Indicator}{1,2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*)*/gu;
+
+/**
+ * Remove color emoji, which Kindle fonts don't have (they show as empty
+ * boxes). Symbols that render as plain text by default (⬇, ☀, ©), which
+ * e-reader fonts do carry, stay, minus their invisible emoji selector.
+ */
+export function stripEmoji(text: string, opts: { trim?: boolean } = {}): string {
+  const out = text
+    .replace(EMOJI, (m) => {
+      const base = String.fromCodePoint(m.codePointAt(0)!);
+      const simple =
+        !/\p{Emoji_Presentation}/u.test(base) && !/\u200D|\u20E3|\p{Emoji_Modifier}/u.test(m);
+      return simple ? m.replaceAll("\uFE0F", "") : "";
+    })
+    .replaceAll("\uFE0F", "")
+    .replace(/ {2,}/g, " ");
+  return opts.trim === false ? out : out.trim();
+}
+
 function stripWrapMarkers(nodes: SNode[]): void {
   for (const n of nodes) {
     if (n.type !== "el") continue;
@@ -536,6 +568,7 @@ export function sanitizeHtml(html: string, opts: SanitizeOptions = {}): string {
     false,
   );
   stripWrapMarkers(cleaned);
+  if (opts.stripEmoji) stripEmojiNodes(cleaned);
   return serializeXhtml(cleaned)
     .replace(/\n{3,}/g, "\n\n")
     .trim();

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Epub, Item, ItemAsset } from "../../plugins/types.ts";
-import { escapeAttr, escapeXml, sanitizeHtml } from "../sanitize.ts";
+import { escapeAttr, escapeXml, sanitizeHtml, stripEmoji } from "../sanitize.ts";
 import { createZip } from "./zip.ts";
 import { STYLES } from "./styles.ts";
 
@@ -20,6 +20,8 @@ export interface BuildEditionOptions {
   sections: EditionSection[];
   /** Split into volumes so each EPUB stays under this many bytes. */
   maxBytes?: number;
+  /** Remove color emoji from titles and text (for readers without emoji fonts, i.e. Kindle). */
+  stripEmoji?: boolean;
 }
 
 const IMAGE_TYPES: Record<string, string> = {
@@ -85,13 +87,19 @@ function assetKey(a: ItemAsset): string {
     : a.ref.trim();
 }
 
-function prepareChapter(item: Item, sectionIndex: number, n: number): PreparedChapter {
+function prepareChapter(
+  item: Item,
+  sectionIndex: number,
+  n: number,
+  noEmoji = false,
+): PreparedChapter {
   const byRef = new Map<string, ItemAsset>();
   for (const a of item.assets)
     if (a.data && IMAGE_TYPES[a.mime.toLowerCase()]) byRef.set(assetKey(a), a);
   const images = new Map<string, { path: string; mime: string; data: Uint8Array }>();
   const body = sanitizeHtml(item.html, {
     baseUrl: item.url,
+    stripEmoji: noEmoji,
     resolveImage: (ref) => {
       const key = ref.toLowerCase().startsWith("cid:")
         ? `cid:${ref.slice(4).replace(/^<|>$/g, "").toLowerCase()}`
@@ -331,12 +339,30 @@ export class EpubTooLargeError extends Error {
  * Build an edition: sanitize every item, group chapters by source, and
  * split into volumes when the result would exceed `maxBytes`.
  */
-export function buildEdition(opts: BuildEditionOptions): Epub[] {
+/** Titles, names and authors without emoji; chapter text is handled by the sanitizer. */
+function withoutEmoji(opts: BuildEditionOptions): BuildEditionOptions {
+  return {
+    ...opts,
+    name: stripEmoji(opts.name) || opts.name,
+    sections: opts.sections.map((s) => ({
+      ...s,
+      title: stripEmoji(s.title) || s.title,
+      items: s.items.map((i) => ({
+        ...i,
+        title: stripEmoji(i.title) || "Untitled",
+        ...(i.author === undefined ? {} : { author: stripEmoji(i.author) }),
+      })),
+    })),
+  };
+}
+
+export function buildEdition(input: BuildEditionOptions): Epub[] {
+  const opts = input.stripEmoji ? withoutEmoji(input) : input;
   const modified = new Date();
   const sections = opts.sections.filter((s) => s.items.length > 0);
   let n = 0;
   const chapters = sections.flatMap((s, si) =>
-    s.items.map((item) => prepareChapter(item, si, ++n)),
+    s.items.map((item) => prepareChapter(item, si, ++n, opts.stripEmoji)),
   );
   if (chapters.length === 0) return [];
   const baseTitle = editionTitle(opts.name, opts.date, opts.timeZone);

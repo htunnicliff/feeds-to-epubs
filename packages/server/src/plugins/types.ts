@@ -136,6 +136,11 @@ export interface DeliveryPlugin<C = unknown> extends PluginBase {
   secrets?: string[];
   /** Largest EPUB this destination accepts, in bytes. The builder splits volumes below it. */
   maxBytes?: number;
+  /**
+   * False when the reader has no color emoji font (Kindle shows boxes); the
+   * builder then removes emoji from titles and text. Default true.
+   */
+  emoji?: boolean;
   send(ctx: Ctx, cfg: C, epub: Epub): Promise<DeliveryResult | void>;
 }
 

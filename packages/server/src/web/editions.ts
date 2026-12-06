@@ -142,7 +142,8 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
       name: edition?.name ?? "",
       enabled: edition?.enabled ?? true,
       sourceIds: edition ? repo.editionSourceIds(owner, edition.id) : [],
-      transforms: edition?.transforms ?? [],
+      // New editions embed images unless the user unticks it.
+      transforms: edition?.transforms ?? (registry.transform("images") ? ["images"] : []),
       schedule: {
         kind: schedule?.kind ?? "none",
         time: schedule && schedule.kind !== "none" ? schedule.time : "06:00",

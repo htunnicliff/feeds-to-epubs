@@ -103,3 +103,37 @@ describe("EPUB builder", () => {
     expect(() => buildEdition({ ...volumes.options, maxBytes: 2_000 })).toThrow(EpubTooLargeError);
   });
 });
+
+describe("emoji for Kindle", () => {
+  const sections = [
+    {
+      title: "Mail 📬",
+      items: [
+        {
+          id: "e1",
+          title: "Ready to start listening? 🎧",
+          author: "Reader 📖",
+          publishedAt: Date.UTC(2026, 11, 5),
+          html: "<h3>📚 Explore</h3><p>Body</p>",
+          assets: [],
+        },
+        { id: "e2", title: "🎉", publishedAt: Date.UTC(2026, 11, 5), html: "<p>x</p>", assets: [] },
+      ],
+    },
+  ];
+  const text = (stripEmoji: boolean) => {
+    const [epub] = buildEdition({ name: "Morning ☕️", date: new Date(), sections, stripEmoji });
+    return [...readZip(epub.bytes).values()].map((b) => b.toString()).join("\n");
+  };
+
+  test("removes them from titles, the TOC and text when the delivery asks", () => {
+    const all = text(true);
+    expect(all.match(/.{0,40}\p{Extended_Pictographic}.{0,10}/gu)).toBeNull();
+    expect(all).toContain("Ready to start listening?</");
+    expect(all).toContain("Untitled");
+  });
+
+  test("keeps them otherwise", () => {
+    expect(text(false)).toContain("🎧");
+  });
+});

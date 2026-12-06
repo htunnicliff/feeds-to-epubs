@@ -240,6 +240,7 @@ export class Pipeline {
         timeZone: schedule.kind === "none" ? undefined : schedule.timeZone,
         sections,
         maxBytes: delivery.maxBytes,
+        stripEmoji: delivery.emoji === false,
       });
     } catch (err) {
       if (err instanceof EpubTooLargeError) throw new PermanentError(err.message, { cause: err });
