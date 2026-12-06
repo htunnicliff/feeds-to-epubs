@@ -203,6 +203,31 @@ describe("edition pipeline", () => {
     expect(logged).toEqual(names);
   });
 
+  it("orders the book's sections by source name", async () => {
+    const t = await setup();
+    const zed = t.repo.createSource(t.owner, {
+      pluginId: "script-feed",
+      pluginVersion: 1,
+      name: "zed's letters",
+      config: {},
+    });
+    const abc = t.repo.createSource(t.owner, {
+      pluginId: "script-feed",
+      pluginVersion: 1,
+      name: "Alpha",
+      config: {},
+    });
+    t.repo.setEditionSources(t.owner, t.edition.id, [zed.id, t.source.id, abc.id]);
+    t.state.items.push(item(1));
+    await t.pipeline.runEdition(t.edition, "manual");
+    const nav = readZip(t.state.delivered[0].bytes).get("OEBPS/nav.xhtml")?.toString() ?? "";
+    const order = ["Alpha", "Letters", "zed&#39;s letters", "zed's letters"]
+      .map((n) => nav.indexOf(`>${n}</a>`))
+      .filter((i) => i >= 0);
+    expect(order).toHaveLength(3);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
   it("still delivers stored items when a source pull fails", async () => {
     const t = await setup();
     t.state.items.push(item(1));

@@ -276,8 +276,10 @@ export class Pipeline {
       });
     }
 
-    // 4. Sanitize and build, grouped by source in the edition's order.
+    // 4. Sanitize and build, grouped by source, sources in name order.
+    const byName = new Intl.Collator("en", { sensitivity: "base", numeric: true });
     const sections: EditionSection[] = sources
+      .toSorted((a, b) => byName.compare(a.name, b.name))
       .map((s) => ({
         title: s.name,
         items: transformed.filter((t) => t.sourceInstanceId === s.id).map((t) => t.item),
