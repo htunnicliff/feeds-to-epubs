@@ -123,6 +123,36 @@ describe("sanitizer: images", () => {
   });
 });
 
+describe("sanitizer: headings and leftovers", () => {
+  test("a first heading that repeats the title is removed", () => {
+    expect(
+      sanitizeHtml(`<div><div> <h1>On Writing — Well!</h1></div><p>Body</p></div>`, {
+        title: "On writing: well",
+      }),
+    ).toBe("<div><div> </div><p>Body</p></div>");
+  });
+
+  test("a heading after the text starts, or a different one, stays", () => {
+    expect(sanitizeHtml(`<p>Intro</p><h1>Title</h1>`, { title: "Title" })).toBe(
+      "<p>Intro</p><h1>Title</h1>",
+    );
+    expect(sanitizeHtml(`<h1>Other</h1><p>x</p>`, { title: "Title" })).toBe(
+      "<h1>Other</h1><p>x</p>",
+    );
+  });
+
+  test("headings are shifted below the chapter title, never promoted", () => {
+    expect(sanitizeHtml(`<h1>A</h1><h2>B</h2><h6>C</h6>`, { topHeading: 3 })).toBe(
+      "<h3>A</h3><h4>B</h4><h6>C</h6>",
+    );
+    expect(sanitizeHtml(`<h4>A</h4>`, { topHeading: 3 })).toBe("<h4>A</h4>");
+  });
+
+  test("empty inline leftovers are dropped", () => {
+    expect(sanitizeHtml(`<p>a<strong> </strong>b<em></em></p><h2></h2>`)).toBe("<p>a b</p>");
+  });
+});
+
 describe("sanitizer: in-page links", () => {
   const base = "https://writer.example.com/p/post";
 

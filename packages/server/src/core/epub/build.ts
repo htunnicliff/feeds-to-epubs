@@ -162,6 +162,9 @@ function prepareChapter(
   const body = sanitizeHtml(item.html, {
     baseUrl: item.url,
     stripEmoji: noEmoji,
+    // The chapter shows the title as h2; the article's own headings go under it.
+    title: item.title,
+    topHeading: 3,
     resolveImage: (ref) => {
       const key = ref.toLowerCase().startsWith("cid:")
         ? `cid:${ref.slice(4).replace(/^<|>$/g, "").toLowerCase()}`

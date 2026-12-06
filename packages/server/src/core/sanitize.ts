@@ -30,6 +30,16 @@ export interface SanitizeOptions {
   trackerHosts?: readonly string[];
   /** Remove emoji the reader has no font for (see stripEmoji). */
   stripEmoji?: boolean;
+  /**
+   * The item's title, shown by the chapter itself: a first heading that
+   * only repeats it is removed.
+   */
+  title?: string;
+  /**
+   * Shift headings down so the content's top level is this one (1–6),
+   * keeping it under the chapter's own title. Headings are never promoted.
+   */
+  topHeading?: number;
 }
 
 const VOID = new Set(["br", "hr", "img", "col", "wbr"]);
@@ -563,6 +573,31 @@ export function serializeXhtml(nodes: SNode[]): string {
   return out;
 }
 
+/** Elements with nothing in them are dropped (left behind by flattening and broken markup). */
+const EMPTY_DROPS = new Set([
+  "div",
+  "span",
+  "p",
+  "a",
+  "b",
+  "i",
+  "em",
+  "strong",
+  "u",
+  "s",
+  "small",
+  "mark",
+  "sub",
+  "sup",
+  "code",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+]);
+
 /** Collapse whitespace-only runs and drop empty wrappers left behind by flattening. */
 function tidy(nodes: SNode[]): SNode[] {
   const out: SNode[] = [];
@@ -574,11 +609,7 @@ function tidy(nodes: SNode[]): SNode[] {
     n.children = tidy(n.children);
     const empty = n.children.every((c) => c.type === "text" && !c.value.trim());
     // An empty element with an id may be a link target (a footnote anchor): keep it.
-    if (
-      empty &&
-      n.attrs.id === undefined &&
-      (n.tag === "div" || n.tag === "span" || n.tag === "p")
-    ) {
+    if (empty && n.attrs.id === undefined && EMPTY_DROPS.has(n.tag)) {
       if (n.children.length) out.push({ type: "text", value: " " });
       continue;
     }
@@ -713,6 +744,67 @@ export function stripEmoji(text: string, opts: { trim?: boolean } = {}): string 
   return opts.trim === false ? out : out.trim();
 }
 
+const HEADING = /^h([1-6])$/;
+
+function textOf(n: SNode): string {
+  return n.type === "text" ? n.value : n.children.map(textOf).join("");
+}
+
+const comparable = (s: string) =>
+  s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
+/**
+ * Remove the first heading when it only repeats the title. Only the start
+ * of the content is looked at: the heading must come before any text.
+ */
+function dropRepeatedTitle(nodes: SNode[], title: string): boolean {
+  const want = comparable(title);
+  if (!want) return false;
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.type === "text") {
+      if (n.value.trim()) return true;
+      continue;
+    }
+    if (HEADING.test(n.tag)) {
+      if (comparable(textOf(n)) === want) nodes.splice(i, 1);
+      return true;
+    }
+    if (n.tag === "img" || n.tag === "figure" || n.tag === "hr") continue;
+    if (dropRepeatedTitle(n.children, title)) return true;
+  }
+  return false;
+}
+
+/** Shift every heading down so the highest one becomes h{top}. */
+function demoteHeadings(nodes: SNode[], top: number): void {
+  let highest = 7;
+  const find = (list: SNode[]) => {
+    for (const n of list) {
+      if (n.type !== "el") continue;
+      const m = HEADING.exec(n.tag);
+      if (m) highest = Math.min(highest, Number(m[1]));
+      find(n.children);
+    }
+  };
+  find(nodes);
+  const shift = top - highest;
+  if (highest === 7 || shift <= 0) return;
+  const apply = (list: SNode[]) => {
+    for (const n of list) {
+      if (n.type !== "el") continue;
+      const m = HEADING.exec(n.tag);
+      if (m) n.tag = `h${Math.min(6, Number(m[1]) + shift)}`;
+      apply(n.children);
+    }
+  };
+  apply(nodes);
+}
+
 function stripWrapMarkers(nodes: SNode[]): void {
   for (const n of nodes) {
     if (n.type !== "el") continue;
@@ -735,6 +827,8 @@ export function sanitizeHtml(html: string, opts: SanitizeOptions = {}): string {
     false,
   );
   stripWrapMarkers(cleaned);
+  if (opts.title) dropRepeatedTitle(cleaned, opts.title);
+  if (opts.topHeading) demoteHeadings(cleaned, opts.topHeading);
   fixInPageLinks(cleaned);
   if (opts.stripEmoji) stripEmojiNodes(cleaned);
   return serializeXhtml(cleaned)
