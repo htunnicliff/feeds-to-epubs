@@ -593,6 +593,16 @@ export class Repo {
     return r ? toRun(r) : null;
   }
 
+  /** The edition's most recent successful run, if any. */
+  systemLastSuccess(editionId: string): Run | null {
+    const r = this.db
+      .prepare(
+        "SELECT * FROM run WHERE edition_id = ? AND status = 'success' ORDER BY started_at DESC LIMIT 1",
+      )
+      .get(editionId) as Row | undefined;
+    return r ? toRun(r) : null;
+  }
+
   /** At boot, runs left "running" by a crash are marked failed so the lock frees. */
   systemFailInterruptedRuns(): number {
     return this.db

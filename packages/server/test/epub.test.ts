@@ -89,20 +89,11 @@ describe("EPUB builder", () => {
     expect(editionTitle("X", new Date("2025-12-31T20:00:00Z"), "Asia/Tokyo")).toBe(
       "X for Thursday, the 1st of January, 2026",
     );
-    const ordinal = (d: number) => longDate(new Date(Date.UTC(2026, 0, d, 12)));
-    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 31].map((d) => ordinal(d).split(" ")[2])).toEqual([
-      "1st",
-      "2nd",
-      "3rd",
-      "4th",
-      "11th",
-      "12th",
-      "13th",
-      "21st",
-      "22nd",
-      "23rd",
-      "31st",
-    ]);
+    expect(
+      [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 31].map(
+        (d) => longDate(new Date(Date.UTC(2026, 0, d, 12))).split(" ")[2],
+      ),
+    ).toEqual(["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "31st"]);
     expect(slugify("Café Société!")).toBe("cafe-societe");
   });
 

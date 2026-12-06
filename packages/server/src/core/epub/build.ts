@@ -20,6 +20,8 @@ export interface BuildEditionOptions {
   sections: EditionSection[];
   /** Split into volumes so each EPUB stays under this many bytes. */
   maxBytes?: number;
+  /** Add the time to the title, for a second edition on the same day. */
+  withTime?: boolean;
   /** Remove color emoji from titles and text (for readers without emoji fonts, i.e. Kindle). */
   stripEmoji?: boolean;
 }
@@ -86,9 +88,18 @@ export function longDate(date: Date, timeZone = "UTC"): string {
   return `${parts.weekday}, the ${ordinal} of ${parts.month}, ${parts.year}`;
 }
 
-/** The edition title: "Morning reading for Saturday, the 5th of December, 2026". */
-export function editionTitle(name: string, date: Date, timeZone?: string): string {
-  return `${name} for ${longDate(date, timeZone)}`;
+/**
+ * The edition title: "Morning reading for Saturday, the 5th of December, 2026",
+ * plus " at 21:27" when `withTime` (a second edition the same day).
+ */
+export function editionTitle(
+  name: string,
+  date: Date,
+  timeZone?: string,
+  withTime = false,
+): string {
+  const title = `${name} for ${longDate(date, timeZone)}`;
+  return withTime ? `${title} at ${formatStamp(date, timeZone).time}` : title;
 }
 
 interface PreparedChapter {
@@ -385,7 +396,7 @@ export function buildEdition(input: BuildEditionOptions): Epub[] {
     s.items.map((item) => prepareChapter(item, si, ++n, opts.stripEmoji)),
   );
   if (chapters.length === 0) return [];
-  const baseTitle = editionTitle(opts.name, opts.date, opts.timeZone);
+  const baseTitle = editionTitle(opts.name, opts.date, opts.timeZone, opts.withTime);
   const max = opts.maxBytes ?? Number.POSITIVE_INFINITY;
 
   // Greedy packing by estimated size, then verify by building; halve any

@@ -119,6 +119,17 @@ describe("edition pipeline", () => {
     expect(run?.log).toContain("got ");
   });
 
+  it("titles a second book on the same day with the time too", async () => {
+    const t = await setup();
+    t.state.items.push(item(1));
+    await t.pipeline.runEdition(t.edition, "manual");
+    t.state.items.push(item(2));
+    await t.pipeline.runEdition(t.edition, "manual");
+    const [first, second] = t.state.delivered.map((e) => e.title);
+    expect(first).toMatch(/^Daily for \w+day, the \d+\w\w of \w+, \d{4}$/);
+    expect(second).toMatch(new RegExp(`^${first} at \\d\\d:\\d\\d$`));
+  });
+
   it("skips an edition with nothing new instead of sending it", async () => {
     const t = await setup();
     const run = await t.pipeline.runEdition(t.edition, "manual");

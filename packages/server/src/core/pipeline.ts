@@ -5,7 +5,7 @@ import type { Resolver } from "../plugins/netguard.ts";
 import type { Registry } from "../plugins/registry.ts";
 import type { SecretStore } from "../plugins/secrets.ts";
 import { type Item, PermanentError, RetryableError, type SourcePlugin } from "../plugins/types.ts";
-import { buildEdition, type EditionSection, EpubTooLargeError } from "./epub/build.ts";
+import { buildEdition, type EditionSection, EpubTooLargeError, longDate } from "./epub/build.ts";
 import { createEditionFiles } from "./files.ts";
 import type { Edition, Repo, Run, SourceInstance, StoredItem } from "./repo.ts";
 
@@ -253,12 +253,20 @@ export class Pipeline {
       }))
       .filter((s) => s.items.length > 0);
     const schedule = edition.trigger.schedule;
+    const date = this.#deps.now?.() ?? new Date();
+    const timeZone = schedule.kind === "none" ? undefined : schedule.timeZone;
+    // The title names the day; a second book that day also gets the time.
+    const previous = repo.systemLastSuccess(edition.id);
+    const withTime =
+      previous !== null &&
+      longDate(new Date(previous.startedAt), timeZone) === longDate(date, timeZone);
     let epubs;
     try {
       epubs = buildEdition({
         name: edition.name,
-        date: this.#deps.now?.() ?? new Date(),
-        timeZone: schedule.kind === "none" ? undefined : schedule.timeZone,
+        date,
+        timeZone,
+        withTime,
         sections,
         maxBytes: delivery.maxBytes,
         stripEmoji: delivery.emoji === false,
