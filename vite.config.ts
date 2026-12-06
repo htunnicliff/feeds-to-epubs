@@ -46,11 +46,12 @@ export default defineConfig({
     tasks: {
       // Builds fixture editions and validates them with W3C epubcheck.
       // Needs Java and EPUBCHECK_JAR (see .github/workflows/ci.yml).
-      // Deploys with credentials from 1Password (infra/op.env, #49). Needs
-      // the 1Password CLI and Pulumi; extra args go to Pulumi, e.g.
-      // `vp run deploy -- --yes`. Never cached: each run talks to the world.
+      // Deploys with settings from 1Password (infra/op.env, #49). Needs the
+      // 1Password CLI and Pulumi. `op run` pipes output to mask secrets, so
+      // Pulumi can't prompt: review with deploy:preview, then deploy (which
+      // passes --yes). Never cached: each run talks to the world.
       deploy: {
-        command: "op run --env-file=op.env -- pulumi up --stack prod",
+        command: "op run --env-file=op.env -- pulumi up --yes --stack prod",
         cwd: "infra",
         cache: false,
       },

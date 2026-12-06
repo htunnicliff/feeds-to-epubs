@@ -4,8 +4,10 @@ Pulumi program (TypeScript, run directly by Node 26) that manages Cloudflare and
 
 ```sh
 vp run deploy:preview   # what would change
-vp run deploy           # pulumi up --stack prod; add `-- --yes` to skip the prompt
+vp run deploy           # pulumi up --yes --stack prod
 ```
+
+`deploy` doesn't ask for confirmation: `op run` pipes Pulumi's output to mask secrets, so Pulumi can't prompt. Review with `deploy:preview` first.
 
 Both wrap `op run --env-file=op.env -- pulumi …` in `infra/`, so they need the [1Password CLI](https://developer.1password.com/docs/cli/) (signed in) and the Pulumi CLI.
 
