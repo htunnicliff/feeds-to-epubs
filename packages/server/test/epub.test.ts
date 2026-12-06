@@ -126,6 +126,21 @@ describe("EPUB builder", () => {
     );
   });
 
+  test("a one-source edition has no divider page and a flat contents", () => {
+    const [one] = buildEdition({
+      ...newsletters.options,
+      sections: [newsletters.options.sections[1]],
+    });
+    const z = readZip(one.bytes);
+    expect([...z.keys()].some((n) => /text\/s\d+\.xhtml/.test(n))).toBe(false);
+    const nav = z.get("OEBPS/nav.xhtml")?.toString() ?? "";
+    expect(nav).not.toContain("Essays");
+    expect(nav).toContain(`<li><a href="text/c0001.xhtml">`);
+    expect(z.get("OEBPS/contents.xhtml")?.toString()).not.toContain("contents-section");
+    // With two sources, each gets its divider.
+    expect([...files.keys()].filter((n) => /text\/s\d+\.xhtml/.test(n))).toHaveLength(2);
+  });
+
   test("splits into numbered volumes under the size cap", () => {
     const parts = buildEdition(volumes.options);
     expect(parts.length).toBeGreaterThan(1);

@@ -241,6 +241,8 @@ interface VolumeInput {
   title: string;
   /** "Part 1 of 3" when the edition is split into volumes. */
   part?: string;
+  /** The edition has one source: no divider page, and a flat contents list. */
+  single: boolean;
   sections: { title: string; chapters: PreparedChapter[] }[];
 }
 
@@ -308,13 +310,13 @@ ${subtitle}${issueLine}
 <h1>In this issue</h1>
 ${sectionPages
   .map(
-    (s) => `<h2 class="contents-section">${escapeXml(s.title)}</h2>
-<ol class="contents-list">${s.chapters
-      .map(
-        (c) =>
-          `<li><a href="${c.file}">${escapeXml(c.item.title)}</a> <span class="contents-time">${formatMinutes(c.minutes)}</span></li>`,
-      )
-      .join("")}</ol>`,
+    (s) =>
+      `${vol.single ? "" : `<h2 class="contents-section">${escapeXml(s.title)}</h2>\n`}<ol class="contents-list">${s.chapters
+        .map(
+          (c) =>
+            `<li><a href="${c.file}">${escapeXml(c.item.title)}</a> <span class="contents-time">${formatMinutes(c.minutes)}</span></li>`,
+        )
+        .join("")}</ol>`,
   )
   .join("\n")}
 </section>`;
@@ -327,6 +329,15 @@ ${sectionPages
 
   const images = new Map<string, { mime: string; data: Uint8Array }>();
   for (const s of sectionPages) {
+    if (!vol.single) addDivider(s);
+    for (const ch of s.chapters) {
+      files.push({ name: `OEBPS/${ch.file}`, data: chapterXhtml(ch, lang, opts.timeZone) });
+      manifest.push(`<item id="${ch.id}" href="${ch.file}" media-type="application/xhtml+xml"/>`);
+      spine.push(`<itemref idref="${ch.id}"/>`);
+      for (const img of ch.images) images.set(img.path, img);
+    }
+  }
+  function addDivider(s: (typeof sectionPages)[number]) {
     files.push({
       name: `OEBPS/text/${s.id}.xhtml`,
       data: xhtmlPage(
@@ -340,12 +351,6 @@ ${sectionPages
       `<item id="${s.id}" href="text/${s.id}.xhtml" media-type="application/xhtml+xml"/>`,
     );
     spine.push(`<itemref idref="${s.id}"/>`);
-    for (const ch of s.chapters) {
-      files.push({ name: `OEBPS/${ch.file}`, data: chapterXhtml(ch, lang, opts.timeZone) });
-      manifest.push(`<item id="${ch.id}" href="${ch.file}" media-type="application/xhtml+xml"/>`);
-      spine.push(`<itemref idref="${ch.id}"/>`);
-      for (const img of ch.images) images.set(img.path, img);
-    }
   }
   let imgN = 0;
   for (const [path, img] of images) {
@@ -353,10 +358,13 @@ ${sectionPages
     manifest.push(`<item id="img${++imgN}" href="${path}" media-type="${img.mime}"/>`);
   }
 
+  const navChapters = (s: (typeof sectionPages)[number]) =>
+    s.chapters.map((c) => `<li><a href="${c.file}">${escapeXml(c.item.title)}</a></li>`).join("");
   const navList = sectionPages
-    .map(
-      (s) =>
-        `<li><a href="text/${s.id}.xhtml">${escapeXml(s.title)}</a><ol>${s.chapters.map((c) => `<li><a href="${c.file}">${escapeXml(c.item.title)}</a></li>`).join("")}</ol></li>`,
+    .map((s) =>
+      vol.single
+        ? navChapters(s)
+        : `<li><a href="text/${s.id}.xhtml">${escapeXml(s.title)}</a><ol>${navChapters(s)}</ol></li>`,
     )
     .join("\n");
   const nav = xhtmlPage(
@@ -380,6 +388,7 @@ ${navList}
   const ncxPoints = [
     point(vol.title, "title.xhtml"),
     ...sectionPages.map((s) => {
+      if (vol.single) return s.chapters.map((c) => point(c.item.title, c.file)).join("\n");
       const label = s.title;
       const outer = ++play;
       const inner = s.chapters.map((c) => point(c.item.title, c.file)).join("");
@@ -502,6 +511,7 @@ export function buildEdition(input: BuildEditionOptions): Epub[] {
   );
   if (chapters.length === 0) return [];
   const baseTitle = editionTitle(opts.name, opts.date, opts.timeZone, opts.withTime);
+  const single = sections.length === 1;
   const max = opts.maxBytes ?? Number.POSITIVE_INFINITY;
 
   // Greedy packing by estimated size, then verify by building; halve any
@@ -525,7 +535,7 @@ export function buildEdition(input: BuildEditionOptions): Epub[] {
   while (queue.length > 0) {
     const group = queue.shift()!;
     const bytes = buildVolume(
-      { title: baseTitle, sections: groupSections(group, sections) },
+      { title: baseTitle, single, sections: groupSections(group, sections) },
       opts,
       modified,
     );
@@ -557,6 +567,7 @@ export function buildEdition(input: BuildEditionOptions): Epub[] {
         {
           title,
           part: `Part ${i + 1} of ${built.length}`,
+          single,
           sections: groupSections(v.chapters, sections),
         },
         opts,
