@@ -264,6 +264,14 @@ function seriesMeta(opts: BuildEditionOptions): string[] {
   return out;
 }
 
+/** The book's blurb (shown in Kindle's book details): every headline, capped. */
+function description(sections: { title: string; chapters: PreparedChapter[] }[]): string {
+  const text = `In this issue: ${sections
+    .flatMap((s) => s.chapters.map((c) => c.item.title))
+    .join("; ")}.`;
+  return text.length > 1000 ? `${text.slice(0, 999).replace(/\s+\S*$/, "")}…` : text;
+}
+
 function buildVolume(vol: VolumeInput, opts: BuildEditionOptions, modified: Date): Uint8Array {
   const lang = opts.language ?? "en";
   const uid = `urn:uuid:${randomUUID()}`;
@@ -358,6 +366,8 @@ ${sectionPages
     manifest.push(`<item id="img${++imgN}" href="${path}" media-type="${img.mime}"/>`);
   }
 
+  // Where Kindle and other readers open the book the first time ("Beginning").
+  const firstArticle = sectionPages[0].chapters[0].file;
   const navChapters = (s: (typeof sectionPages)[number]) =>
     s.chapters.map((c) => `<li><a href="${c.file}">${escapeXml(c.item.title)}</a></li>`).join("");
   const navList = sectionPages
@@ -373,6 +383,11 @@ ${sectionPages
     `<nav epub:type="toc" id="toc"><h1>Contents</h1><ol>
 <li><a href="title.xhtml">${escapeXml(vol.title)}</a></li>
 ${navList}
+</ol></nav>
+<nav epub:type="landmarks" id="landmarks" hidden="hidden"><h1>Landmarks</h1><ol>
+<li><a epub:type="titlepage" href="title.xhtml">Title page</a></li>
+<li><a epub:type="toc" href="contents.xhtml">In this issue</a></li>
+<li><a epub:type="bodymatter" href="${firstArticle}">Start reading</a></li>
 </ol></nav>`,
     "styles.css",
   );
@@ -429,6 +444,7 @@ ${ncxPoints}
 <dc:language>${escapeXml(lang)}</dc:language>
 <dc:creator>Feeds to EPUBs</dc:creator>
 <dc:date>${stamp.date}</dc:date>
+<dc:description>${escapeXml(description(sectionPages))}</dc:description>
 <meta property="dcterms:modified">${modifiedStamp}</meta>
 ${seriesMeta(opts).join("\n")}${opts.cover ? `\n<meta name="cover" content="cover-image"/>` : ""}
 </metadata>
@@ -438,6 +454,11 @@ ${manifest.join("\n")}
 <spine toc="ncx">
 ${spine.join("\n")}
 </spine>
+<guide>
+<reference type="title-page" title="Title page" href="title.xhtml"/>
+<reference type="toc" title="In this issue" href="contents.xhtml"/>
+<reference type="text" title="Start reading" href="${firstArticle}"/>
+</guide>
 </package>
 `;
   return createZip(

@@ -126,6 +126,18 @@ describe("EPUB builder", () => {
     );
   });
 
+  test("landmarks and guide open the book at the first article; the blurb lists headlines", () => {
+    const nav = files.get("OEBPS/nav.xhtml")?.toString() ?? "";
+    expect(nav).toContain(`<a epub:type="bodymatter" href="text/c0001.xhtml">`);
+    expect(nav).toContain(`<a epub:type="toc" href="contents.xhtml">`);
+    const opf = files.get("OEBPS/content.opf")?.toString() ?? "";
+    expect(opf).toContain(`<reference type="text" title="Start reading" href="text/c0001.xhtml"/>`);
+    expect(opf).toContain(`<reference type="toc" title="In this issue" href="contents.xhtml"/>`);
+    expect(opf).toContain(
+      "<dc:description>In this issue: This week in gardening; On writing well &amp; other &lt;things&gt;; Plain text only.</dc:description>",
+    );
+  });
+
   test("a one-source edition has no divider page and a flat contents", () => {
     const [one] = buildEdition({
       ...newsletters.options,
