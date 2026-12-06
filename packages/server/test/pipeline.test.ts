@@ -23,6 +23,9 @@ function scripted() {
     deliveryError: null as Error | null,
     /** Resolve to let a blocked delivery finish. */
     gate: null as Promise<void> | null,
+    /** Pulls in progress now, and the most at once. */
+    pulling: 0,
+    maxPulling: 0,
   };
   const source = defineSource({
     id: "script-feed",
@@ -31,6 +34,9 @@ function scripted() {
     hosts: [],
     config: empty,
     async pull(_ctx, _cfg, cursor) {
+      state.maxPulling = Math.max(state.maxPulling, ++state.pulling);
+      await new Promise((r) => setTimeout(r, 5));
+      state.pulling--;
       if (state.pullError) throw state.pullError;
       const after = Number(cursor ?? 0);
       const items = state.items.slice(after);
@@ -180,6 +186,21 @@ describe("edition pipeline", () => {
     t.state.deliveryError = null;
     const retried = await t.pipeline.runEdition(t.edition, "manual");
     expect(retried).toMatchObject({ status: "success", itemCount: 1 });
+  });
+
+  it("pulls an edition's sources at the same time, logging them in order", async () => {
+    const t = await setup();
+    const more = ["Second", "Third"].map((name) =>
+      t.repo.createSource(t.owner, { pluginId: "script-feed", pluginVersion: 1, name, config: {} }),
+    );
+    t.repo.setEditionSources(t.owner, t.edition.id, [t.source.id, ...more.map((m) => m.id)]);
+    const run = await t.pipeline.runEdition(t.edition, "manual");
+    expect(t.state.maxPulling).toBe(3);
+    const names = t.repo
+      .editionSourceIds(t.owner, t.edition.id)
+      .map((id) => t.repo.getSource(t.owner, id)?.name);
+    const logged = [...(run?.log ?? "").matchAll(/Source "(\w+)"/g)].map((m) => m[1]);
+    expect(logged).toEqual(names);
   });
 
   it("still delivers stored items when a source pull fails", async () => {

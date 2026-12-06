@@ -29,6 +29,27 @@ export interface PipelineDeps {
 /** Most items one edition run takes; the rest wait for the next run. */
 export const MAX_ITEMS_PER_RUN = 200;
 
+/** Sources one run pulls at once. */
+export const PULL_CONCURRENCY = 4;
+
+/** Map with at most `limit` calls in flight; results keep the input order. */
+async function mapLimit<T, R>(
+  input: readonly T[],
+  limit: number,
+  fn: (value: T) => Promise<R>,
+): Promise<R[]> {
+  const out = Array.from<R>({ length: input.length });
+  let next = 0;
+  const worker = async () => {
+    while (next < input.length) {
+      const i = next++;
+      out[i] = await fn(input[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, input.length) }, worker));
+  return out;
+}
+
 /** Cover text without emoji (the cover fonts have none). */
 const plain = (s: string) => stripEmoji(s, { trim: true }) || s;
 
@@ -215,22 +236,27 @@ export class Pipeline {
       throw new PermanentError(`The plugin "${edition.deliveryPluginId}" is no longer installed`);
     const deliveryConfig = delivery.config.parse(edition.deliveryConfig);
 
-    // 1. Pull every enabled source of the edition. A failing source is
-    //    logged; items already stored from it still go out.
+    // 1. Pull every enabled source of the edition, a few at a time. A
+    //    failing source is logged; items already stored from it still go out.
     const sources = repo
       .editionSourceIds(edition.ownerId, edition.id)
       .map((id) => repo.getSource(edition.ownerId, id))
       .filter((s): s is SourceInstance => s !== null);
-    for (const source of sources) {
+    const enabled = sources.filter((s) => s.enabled);
+    const results = await mapLimit(enabled, PULL_CONCURRENCY, (source) => {
       signal.throwIfAborted();
-      if (!source.enabled) continue;
-      const { added, error } = await this.pollSource(source, signal);
+      return this.pollSource(source, signal);
+    });
+    signal.throwIfAborted();
+    // Logged in the edition's source order, whatever order the pulls finished in.
+    enabled.forEach((source, i) => {
+      const { added, error } = results[i];
       log(
         error
           ? `Source "${source.name}" failed: ${error}`
           : `Source "${source.name}": ${added} new item${added === 1 ? "" : "s"}`,
       );
-    }
+    });
 
     // 2. Dedupe: items this edition hasn't delivered yet.
     const pending = repo.systemUnsentItems(edition.id, MAX_ITEMS_PER_RUN);
