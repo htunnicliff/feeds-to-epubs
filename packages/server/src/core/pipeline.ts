@@ -113,6 +113,27 @@ export class Pipeline {
   }
 
   /**
+   * Start a source's push channel (`watch()`), if its plugin has one. Returns
+   * null for plugins without one. Throws when the channel can't be opened.
+   */
+  async watchSource(
+    source: SourceInstance,
+    signal: AbortSignal,
+    emit: (items: Item[]) => void,
+    report: (error: string | null) => void,
+  ): Promise<Disposable | null> {
+    const plugin = this.#deps.registry.source(source.pluginId);
+    if (!plugin?.watch) return null;
+    const ctx = createCtx(this.#ctxDeps(), {
+      plugin,
+      ownerId: source.ownerId,
+      instanceId: source.id,
+      signal,
+    });
+    return await plugin.watch(ctx, plugin.config.parse(source.config), emit, report);
+  }
+
+  /**
    * Take the edition's lock and record a run. Returns null when the edition
    * already has a run going. Call `execute` with the result.
    */

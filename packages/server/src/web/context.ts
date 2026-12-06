@@ -1,3 +1,4 @@
+import type { Watchers } from "../core/watchers.ts";
 import type { Pipeline } from "../core/pipeline.ts";
 import type { Auth } from "../auth/auth.ts";
 import type { Db } from "../db/db.ts";
@@ -18,6 +19,7 @@ export interface PagesDeps {
   secrets: SecretStore;
   dataDir: string;
   pipeline: Pipeline;
+  watchers: Watchers;
 }
 
 export async function currentSession(auth: Auth, req: Request) {

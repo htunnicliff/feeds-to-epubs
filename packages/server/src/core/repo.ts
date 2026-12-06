@@ -250,6 +250,19 @@ export class Repo {
     ).map(toSource);
   }
 
+  /** Enabled sources that feed at least one enabled edition: the ones worth watching. */
+  systemActiveSources(): SourceInstance[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT * FROM source_instance s WHERE s.enabled = 1
+           AND EXISTS (SELECT 1 FROM edition_source es JOIN edition e ON e.id = es.edition_id
+                       WHERE es.source_instance_id = s.id AND e.enabled = 1)`,
+        )
+        .all() as Row[]
+    ).map(toSource);
+  }
+
   systemRecordPoll(
     id: string,
     result: { cursor?: string | null; error?: string | null; now?: number },

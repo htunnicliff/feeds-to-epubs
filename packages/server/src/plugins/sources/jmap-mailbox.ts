@@ -204,14 +204,17 @@ export function createJmapMailboxSource(deps: { resolver?: Resolver } = {}) {
       }
     },
 
-    async watch(ctx, cfg, emit) {
+    async watch(ctx, cfg, emit, report) {
       const client = await connect(ctx, cfg);
       const subscription = await client.onStateChange(
         (error, change) => {
           if (error) {
+            // The client reconnects by itself with backoff.
             ctx.log.warn("jmap push error", { message: error.message });
+            report?.(error.message);
             return;
           }
+          report?.(null);
           // New mail anywhere in the account: ask the host to pull. Dedupe makes extra pulls harmless.
           if (change.entity === "Email" || change.entity === "EmailDelivery") emit([]);
         },

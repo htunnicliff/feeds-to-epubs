@@ -1,3 +1,4 @@
+import type { WatchState, WatchStatus } from "../core/watchers.ts";
 import * as z from "zod";
 import type { SourceInstance } from "../core/repo.ts";
 import { readParams, redirect, text } from "../http/body.ts";
@@ -13,7 +14,7 @@ import {
   renderSecrets,
   schemaFields,
 } from "./forms.ts";
-import { html } from "./html.ts";
+import { html, type SafeHtml } from "./html.ts";
 import { formatDate, renderPage } from "./layout.ts";
 
 export const SECRET_MAX = 4096;
@@ -69,7 +70,7 @@ export function parseSourceForm(plugin: SourcePlugin, form: URLSearchParams) {
 }
 
 export function registerSourcePages(router: Router, deps: PagesDeps): void {
-  const { auth, assets, registry, repo, secrets, db } = deps;
+  const { auth, assets, registry, repo, secrets, db, watchers } = deps;
 
   function sourceForm(
     session: Session,
@@ -94,6 +95,7 @@ export function registerSourcePages(router: Router, deps: PagesDeps): void {
         <h1>${source ? source.name : `New source: ${plugin.name}`}</h1>
         ${plugin.description ? html`<p class="muted">${plugin.description}</p>` : null}
         ${source?.lastError ? html`<p class="error">Last poll failed: ${source.lastError}</p>` : null}
+        ${source ? watchLine(watchers.status(source.id)) : null}
         ${Object.keys(errors).length ? html`<p class="error" role="alert">Please fix the highlighted fields.</p>` : null}
         <form method="post" action="${opts.action}" class="stack">
           <div class="field">
@@ -189,6 +191,7 @@ export function registerSourcePages(router: Router, deps: PagesDeps): void {
                         <a href="/sources/${s.id}"><strong>${s.name}</strong></a>
                         ${s.enabled ? null : html` <span class="badge">paused</span>`}
                         ${s.lastError ? html` <span class="badge status-revoked">error</span>` : null}
+                        ${watchers.status(s.id)?.state === "live" ? html` <span class="badge status-live">live</span>` : null}
                         <p class="muted">
                           ${registry.source(s.pluginId)?.name ?? s.pluginId}${s.lastPolledAt ? ` · checked ${formatDate(s.lastPolledAt)}` : ""}
                         </p>
@@ -285,4 +288,20 @@ export function registerSourcePages(router: Router, deps: PagesDeps): void {
     clearKv(db, kvScope(source.pluginId, source.id));
     return redirect("/sources");
   });
+}
+
+const WATCH_TEXT: Record<WatchState, string> = {
+  connecting: "Live updates: connecting…",
+  live: "Live updates: on. New items arrive as soon as the service sends them.",
+  reconnecting: "Live updates: reconnecting",
+  retrying: "Live updates: couldn't connect; retrying",
+};
+
+/** The push channel's state, for sources whose plugin has one (#42). */
+function watchLine(status: WatchStatus | undefined): SafeHtml | null {
+  if (!status) return null;
+  const cls = status.state === "live" || status.state === "connecting" ? "muted" : "error";
+  return html`<p class="${cls}">
+    ${WATCH_TEXT[status.state]}${status.error ? html` (${status.error})` : null}
+  </p>`;
 }

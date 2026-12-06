@@ -60,7 +60,10 @@ const scheduler = new Scheduler({
   repo,
   pipeline: app.pipeline,
   log: log.child({ component: "scheduler" }),
+  watchers: app.watchers,
 });
+// New items from a push channel can satisfy a threshold right away.
+app.watchers.onItems = () => scheduler.checkThresholdsNow();
 
 server.listen(config.port, config.host, () => {
   log.info("listening", {

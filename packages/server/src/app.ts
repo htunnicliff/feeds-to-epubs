@@ -1,4 +1,5 @@
 import { Pipeline } from "./core/pipeline.ts";
+import { Watchers } from "./core/watchers.ts";
 import type { Resolver } from "./plugins/netguard.ts";
 import { type Auth, isPublicAuthRoute } from "./auth/auth.ts";
 import type { Db } from "./db/db.ts";
@@ -30,6 +31,8 @@ export interface App {
   fetch: (req: Request, info?: RequestInfo) => Promise<Response>;
   router: Router;
   pipeline: Pipeline;
+  /** Source push channels; main.ts hands them to the scheduler. */
+  watchers: Watchers;
 }
 
 /** True when the database answers a trivial query. */
@@ -59,7 +62,13 @@ export function createApp(deps: AppDeps): App {
 
   const repo = new Repo(deps.db);
   const pipeline = new Pipeline({ ...deps, repo });
-  registerPages(router, { ...deps, limiter: new RateLimiter(), repo, pipeline });
+  const watchers = new Watchers({
+    repo,
+    registry: deps.registry,
+    pipeline,
+    log: deps.log.child({ component: "watchers" }),
+  });
+  registerPages(router, { ...deps, limiter: new RateLimiter(), repo, pipeline, watchers });
 
   async function handle(req: Request, info: RequestInfo): Promise<Response> {
     const url = new URL(req.url);
@@ -85,6 +94,7 @@ export function createApp(deps: AppDeps): App {
   return {
     router,
     pipeline,
+    watchers,
     fetch: async (req, info = { ip: "unknown" }) => {
       const started = performance.now();
       const res = await handle(req, info);

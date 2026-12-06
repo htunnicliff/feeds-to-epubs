@@ -112,10 +112,19 @@ export interface SourcePlugin<C = unknown> extends PluginBase {
   secrets?: string[];
   pull(ctx: Ctx, cfg: C, cursor?: string): Promise<PullResult>;
   /**
-   * Optional push channel. Call `emit` with new items, or with no items to
-   * ask the host to `pull()` now. Dispose to stop.
+   * Optional push channel, kept open while the source feeds an enabled
+   * edition. Call `emit` with new items, or with no items to ask the host to
+   * `pull()` now. Call `report` with an error message while the channel is
+   * down (it should reconnect by itself) and with null once it works again;
+   * the source page shows it. Throw to fail the start: the host retries with
+   * backoff. Dispose (or `ctx.signal`) stops it.
    */
-  watch?(ctx: Ctx, cfg: C, emit: (items: Item[]) => void): Disposable | Promise<Disposable>;
+  watch?(
+    ctx: Ctx,
+    cfg: C,
+    emit: (items: Item[]) => void,
+    report?: (error: string | null) => void,
+  ): Disposable | Promise<Disposable>;
   /** Optional: called after items were delivered (e.g. move emails out of the inbox). */
   acknowledge?(ctx: Ctx, cfg: C, itemIds: string[]): Promise<void>;
 }

@@ -2,6 +2,7 @@ import type { Logger } from "../log.ts";
 import type { Pipeline } from "./pipeline.ts";
 import type { Edition, Repo } from "./repo.ts";
 import { nextOccurrence } from "./schedule.ts";
+import type { Watchers } from "./watchers.ts";
 
 export interface SchedulerDeps {
   repo: Repo;
@@ -14,6 +15,8 @@ export interface SchedulerDeps {
   thresholdRetryMs?: number;
   /** Sources pulled at once. Default 4. */
   pollConcurrency?: number;
+  /** Push channels to keep in step with sources on every tick (#42). */
+  watchers?: Watchers;
 }
 
 export interface TickResult {
@@ -79,6 +82,7 @@ export class Scheduler {
     this.#stopped = true;
     this.#halted = true;
     this.#abort.abort(new Error("Shutting down"));
+    this.#deps.watchers?.stopAll();
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = null;
     await this.#ticking;
@@ -88,6 +92,7 @@ export class Scheduler {
   async tick(): Promise<TickResult> {
     const { repo, log } = this.#deps;
     const now = this.#now();
+    this.#deps.watchers?.sync();
 
     // Editions saved before the scheduler existed have no next run yet.
     for (const e of repo.systemEditionsMissingNextRun())
@@ -125,6 +130,12 @@ export class Scheduler {
     };
     await Promise.all(Array.from({ length: this.#deps.pollConcurrency ?? 4 }, worker));
     return polled;
+  }
+
+  /** Check item thresholds now (after a watch added items) rather than at the next tick. */
+  checkThresholdsNow(): string[] {
+    if (this.#halted) return [];
+    return this.#checkThresholds(this.#now());
   }
 
   #checkThresholds(now: number): string[] {
