@@ -12,6 +12,7 @@ import type { WebAssets } from "./assets.ts";
 export interface PagesDeps {
   db: Db;
   auth: Auth;
+  publicUrl: URL;
   assets: WebAssets;
   limiter: RateLimiter;
   registry: Registry;

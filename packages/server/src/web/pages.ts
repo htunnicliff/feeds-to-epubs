@@ -4,6 +4,7 @@ import type { Router } from "../http/router.ts";
 import { type RateLimitRule, tooManyRequests } from "../http/security.ts";
 import { currentSession, type PagesDeps } from "./context.ts";
 import { registerAdminPages } from "./admin.ts";
+import { connectedApps, connectedAppsSection, registerConnectPages } from "./connect.ts";
 import { registerDownloads } from "./downloads.ts";
 import { registerRunPages } from "./runs.ts";
 import { describeTrigger, registerEditionPages } from "./editions.ts";
@@ -69,6 +70,7 @@ export function registerPages(router: Router, deps: PagesDeps): void {
   registerEditionPages(router, deps);
   registerDownloads(router, deps);
   registerRunPages(router, deps);
+  registerConnectPages(router, deps);
 
   router.get(
     "/assets/:name",
@@ -114,6 +116,14 @@ export function registerPages(router: Router, deps: PagesDeps): void {
       page: "sign-in",
       body: html`<section class="narrow">
         <h1>Sign in</h1>
+        ${
+          url.searchParams.has("sig") && url.searchParams.has("client_id")
+            ? html`<p>
+                <strong>An app wants to connect to your account.</strong> Sign in first; you'll be
+                asked to approve it next.
+              </p>`
+            : null
+        }
         <p>Use the passkey you created for this site, on this device or on your phone.</p>
         <form id="sign-in" data-next="${next}">
           <label for="username">Email</label>
@@ -337,7 +347,9 @@ export function registerPages(router: Router, deps: PagesDeps): void {
             Sign out other sessions
           </button>
           <p class="error" role="alert" id="session-error" hidden></p>
-        </section>`,
+        </section>
+
+        ${connectedAppsSection(connectedApps(db, user.id), deps.publicUrl)}`,
     });
   });
 }

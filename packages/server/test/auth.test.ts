@@ -62,6 +62,13 @@ describe("Better Auth on node:sqlite", () => {
       "POST /api/auth/admin/ban-user",
       "POST /api/auth/admin/unban-user",
       "POST /api/auth/admin/revoke-user-sessions",
+      "GET /api/auth/oauth2/authorize",
+      "POST /api/auth/oauth2/consent",
+      "POST /api/auth/oauth2/continue",
+      "POST /api/auth/oauth2/token",
+      "POST /api/auth/oauth2/register",
+      "POST /api/auth/oauth2/revoke",
+      "GET /api/auth/jwks",
     ]);
   });
 });

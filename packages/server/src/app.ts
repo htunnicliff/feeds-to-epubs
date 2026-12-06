@@ -1,12 +1,13 @@
 import { Pipeline } from "./core/pipeline.ts";
 import { Watchers } from "./core/watchers.ts";
 import type { Resolver } from "./plugins/netguard.ts";
-import { type Auth, isPublicAuthRoute } from "./auth/auth.ts";
+import { type Auth, isMachineRoute, isPublicAuthRoute } from "./auth/auth.ts";
 import type { Db } from "./db/db.ts";
 import { HttpError, json, text } from "./http/body.ts";
 import { Router, type RequestInfo } from "./http/router.ts";
 import { applySecurityHeaders, isSameOrigin, RateLimiter } from "./http/security.ts";
 import { Repo } from "./core/repo.ts";
+import { createMcpRoute } from "./mcp/server.ts";
 import type { Logger } from "./log.ts";
 import type { Registry } from "./plugins/registry.ts";
 import type { SecretStore } from "./plugins/secrets.ts";
@@ -53,8 +54,8 @@ export function createApp(deps: AppDeps): App {
   );
 
   // Better Auth: only allowlisted endpoints are reachable.
-  router.add("GET", "/api/auth/*", authRoute);
-  router.add("POST", "/api/auth/*", authRoute);
+  for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"])
+    router.add(method, "/api/auth/*", authRoute);
   async function authRoute({ req, url }: { req: Request; url: URL }): Promise<Response> {
     if (!isPublicAuthRoute(req.method, url.pathname)) return text("Not found", 404);
     return deps.auth.handler(req);
@@ -70,6 +71,20 @@ export function createApp(deps: AppDeps): App {
   });
   registerPages(router, { ...deps, limiter: new RateLimiter(), repo, pipeline, watchers });
 
+  // Claude connector (MCP). OAuth discovery documents live at the root
+  // (RFC 8414 / RFC 9728); Better Auth serves them from its request hook.
+  router.get("/.well-known/*", ({ req }) => deps.auth.handler(req));
+  const mcp = createMcpRoute({
+    auth: deps.auth,
+    db: deps.db,
+    repo,
+    pipeline,
+    registry: deps.registry,
+    publicUrl: deps.publicUrl,
+    log: deps.log.child({ component: "mcp" }),
+  });
+  router.post("/mcp", ({ req }) => mcp(req));
+
   async function handle(req: Request, info: RequestInfo): Promise<Response> {
     const url = new URL(req.url);
     const match = router.match(req.method, url.pathname);
@@ -81,7 +96,10 @@ export function createApp(deps: AppDeps): App {
     }
     // Every state-changing request must come from our own pages. Better Auth
     // checks this too; doing it here also covers the app's own routes.
-    if (!isSameOrigin(req, deps.publicUrl.origin)) return text("Cross-origin request blocked", 403);
+    // OAuth token calls and MCP requests come from other servers and carry
+    // no cookies (see MACHINE_ROUTES).
+    if (!isSameOrigin(req, deps.publicUrl.origin) && !isMachineRoute(req.method, url.pathname))
+      return text("Cross-origin request blocked", 403);
     try {
       return await match.handler({ req, url, params: match.params, info, state: undefined });
     } catch (err) {

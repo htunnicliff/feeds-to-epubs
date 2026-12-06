@@ -134,6 +134,7 @@ export async function signInWithPasskey(
   app: TestApp,
   authenticator: VirtualAuthenticator,
   jar: CookieJar,
+  extraBody: Record<string, unknown> = {},
 ) {
   const optionsRes = await app.fetch(
     get("/api/auth/passkey/generate-authenticate-options", { cookie: jar.header() }),
@@ -143,7 +144,7 @@ export async function signInWithPasskey(
   const res = await app.fetch(
     post(
       "/api/auth/passkey/verify-authentication",
-      { response: authenticator.get(options) },
+      { response: authenticator.get(options), ...extraBody },
       { cookie: jar.header() },
     ),
   );

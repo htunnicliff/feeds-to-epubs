@@ -6,7 +6,12 @@ export function signInPage(): void {
   if (!form) return;
   const error = form.querySelector(".error");
   const next = form.dataset.next ?? "/";
-  const done = () => window.location.assign(next);
+  // While an app is connecting, Better Auth answers sign-in with the next
+  // step (the consent page) and the auth client navigates there itself.
+  const connecting = new URLSearchParams(window.location.search).has("sig");
+  const done = () => {
+    if (!connecting) window.location.assign(next);
+  };
 
   if (!supportsPasskeys()) {
     showError(error, NO_PASSKEYS);

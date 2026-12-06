@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError } from "better-auth/api";
 import { getMigrations } from "better-auth/db/migration";
-import { admin } from "better-auth/plugins";
+import { admin, jwt } from "better-auth/plugins";
 import type { Db } from "../db/db.ts";
 import * as z from "zod";
 import type { Logger } from "../log.ts";
@@ -38,6 +41,11 @@ export interface AuthDeps {
   appName?: string;
 }
 
+/** The MCP endpoint, and the audience its access tokens are bound to. */
+export function mcpResource(publicUrl: URL): string {
+  return new URL("/mcp", publicUrl.origin).href;
+}
+
 export function authOptions({ db, publicUrl, secret, log, appName = "Feeds to EPUBs" }: AuthDeps) {
   const secure = publicUrl.protocol === "https:";
   return {
@@ -48,6 +56,9 @@ export function authOptions({ db, publicUrl, secret, log, appName = "Feeds to EP
     baseURL: publicUrl.origin,
     basePath: "/api/auth",
     trustedOrigins: [publicUrl.origin],
+    // The JWT plugin's session-token route: session JWTs share the access
+    // token signing key, so they must never be handed out (see mcp below).
+    disabledPaths: ["/token"],
     // No emailAndPassword and no social providers, so no sign-up path exists.
     emailAndPassword: { enabled: false },
     socialProviders: {},
@@ -194,6 +205,23 @@ export function authOptions({ db, publicUrl, secret, log, appName = "Feeds to EP
       }),
       invitesPlugin(db, publicUrl),
       accountGuardsPlugin(db),
+      // Claude connector (MCP): an OAuth 2.1 provider whose access tokens are
+      // JWTs bound to /mcp. Clients identify themselves with a Client ID
+      // Metadata Document (MCP 2026-07-28) or, for older clients, open dynamic
+      // registration. Either way nothing happens until the user signs in with
+      // a passkey and approves the client on the consent page.
+      jwt({ disableSettingJwtHeader: true }),
+      mcp({
+        resource: mcpResource(publicUrl),
+        loginPage: "/sign-in",
+        consentPage: "/connect",
+        scopes: ["openid", "profile", "offline_access"],
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultApplicationType: "infer",
+        refreshTokenReuseInterval: 0,
+      }),
+      cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
     ],
   } satisfies BetterAuthOptions;
 }
@@ -232,7 +260,31 @@ export const PUBLIC_AUTH_ROUTES: ReadonlyArray<readonly [method: string, path: s
   ["POST", "/api/auth/admin/ban-user"],
   ["POST", "/api/auth/admin/unban-user"],
   ["POST", "/api/auth/admin/revoke-user-sessions"],
+  // Claude connector (MCP): OAuth authorization server.
+  ["GET", "/api/auth/oauth2/authorize"],
+  ["POST", "/api/auth/oauth2/consent"],
+  ["POST", "/api/auth/oauth2/continue"],
+  ["POST", "/api/auth/oauth2/token"],
+  ["POST", "/api/auth/oauth2/register"],
+  ["POST", "/api/auth/oauth2/revoke"],
+  ["GET", "/api/auth/jwks"],
 ];
+
+/**
+ * Called by OAuth clients' servers, not our pages: no cookies, no Origin.
+ * They authenticate with PKCE, client credentials or a bearer token instead,
+ * so the same-origin check doesn't apply.
+ */
+export const MACHINE_ROUTES: ReadonlyArray<readonly [method: string, path: string]> = [
+  ["POST", "/api/auth/oauth2/token"],
+  ["POST", "/api/auth/oauth2/register"],
+  ["POST", "/api/auth/oauth2/revoke"],
+  ["POST", "/mcp"],
+];
+
+export function isMachineRoute(method: string, pathname: string): boolean {
+  return MACHINE_ROUTES.some(([m, p]) => m === method && p === pathname);
+}
 
 export function isPublicAuthRoute(method: string, pathname: string): boolean {
   return PUBLIC_AUTH_ROUTES.some(([m, p]) => m === method && p === pathname);

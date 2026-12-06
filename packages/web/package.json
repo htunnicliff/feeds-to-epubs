@@ -8,6 +8,7 @@
     "dev": "vp dev"
   },
   "devDependencies": {
+    "@better-auth/oauth-provider": "catalog:",
     "@better-auth/passkey": "catalog:",
     "better-auth": "catalog:",
     "typescript": "catalog:",

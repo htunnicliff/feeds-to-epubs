@@ -4,6 +4,7 @@ import "./style.css";
 import { authClient } from "./auth-client.ts";
 import { accountPage } from "./pages/account.ts";
 import { adminPage } from "./pages/admin.ts";
+import { connectPage } from "./pages/connect.ts";
 import { editionPage } from "./pages/edition.ts";
 import { invitePage } from "./pages/invite.ts";
 import { signInPage } from "./pages/sign-in.ts";
@@ -14,6 +15,7 @@ const pages: Record<string, () => void> = {
   account: accountPage,
   admin: adminPage,
   edition: editionPage,
+  connect: connectPage,
 };
 
 function start(): void {

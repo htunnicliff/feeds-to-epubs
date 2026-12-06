@@ -100,6 +100,14 @@ docker compose exec app node src/cli.ts revoke-sessions ada@example.com
 
 Each invite command prints the URL to send. A recovery invite adds a passkey to the existing account; it does not create a new one. With `compose.dev.yaml`, add `-f compose.yaml -f compose.dev.yaml` after `docker compose`.
 
+## Using it from Claude
+
+The app is an MCP server, so Claude can list your editions, build and send one (to your Kindle, say) and check how the run went. To connect it, in Claude open **Settings → Connectors → Add custom connector** and enter `https://<your hostname>/mcp`. Claude opens a sign-in page: sign in with your passkey, then approve the connection. After that you can ask Claude things like "send my morning reading to my Kindle now".
+
+Tools: `list_editions`, `build_edition`, `get_run` and `list_runs`, each limited to the signed-in account. Runs started this way show the trigger `claude`.
+
+How it works: Better Auth's `mcp()` plugin makes the app an OAuth 2.1 authorization server. Claude identifies itself with a Client ID Metadata Document or registers itself dynamically; neither grants anything until you approve it on the consent page. Access tokens are short-lived JWTs bound to `/mcp`. **Account → Connected apps** lists approved apps; **Disconnect** removes the approval and its tokens, and Claude loses access at once.
+
 ## Backups and restore
 
 The server backs up its database once a day, shortly after 09:00 UTC (or at the first chance after a restart, if that slot was missed). Backups are consistent online copies made with SQLite's backup API, written to `data/backups/app-<UTC time>.db` (on the Pi, `/opt/feeds-to-epubs/data/backups/`). The newest 14 are kept; set `BACKUP_KEEP` to change that. A failed backup is logged as `"database backup failed"` and retried on the next scheduler tick.

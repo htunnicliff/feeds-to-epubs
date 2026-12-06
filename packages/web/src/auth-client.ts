@@ -1,10 +1,14 @@
+import { oauthProviderClient } from "@better-auth/oauth-provider/client";
 import { passkeyClient } from "@better-auth/passkey/client";
 import { createAuthClient } from "better-auth/client";
 
 export const authClient = createAuthClient({
   baseURL: window.location.origin,
   basePath: "/api/auth",
-  plugins: [passkeyClient()],
+  // oauthProviderClient carries a connecting app's signed request (the page
+  // query) through sign-in and consent; the client then follows the
+  // { redirect, url } answers on its own.
+  plugins: [passkeyClient(), oauthProviderClient()],
 });
 
 export type AuthResult = { error: { message?: string; code?: string } | null };

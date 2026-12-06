@@ -9,7 +9,10 @@
     "cli": "node src/cli.ts"
   },
   "dependencies": {
+    "@better-auth/cimd": "catalog:",
+    "@better-auth/mcp": "catalog:",
     "@better-auth/passkey": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
     "@mozilla/readability": "catalog:",
     "better-auth": "catalog:",
     "json-meta-client": "catalog:",
