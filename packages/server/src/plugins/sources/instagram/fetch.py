@@ -15,25 +15,54 @@ import json
 import secrets
 import sys
 import urllib.parse
+from typing import Any, Literal, TypedDict
 
 import instaloader
 from instaloader import exceptions as ix
+
+FatalKind = Literal["session", "blocked", "error"]
+
+
+class Media(TypedDict):
+    url: str
+    video: bool
+
+
+class PostOut(TypedDict):
+    shortcode: str
+    account: str
+    owner: str
+    timestamp: int
+    caption: str
+    media: list[Media]
+    pinned: bool
+
+
+class Fatal(TypedDict):
+    kind: FatalKind
+    message: str
+
+
+class Response(TypedDict):
+    posts: list[PostOut]
+    errors: dict[str, str]
+    fatal: Fatal | None
 
 
 class NoWaitRateController(instaloader.RateController):
     """Never sleep for long: a rate limit ends the run, and the plugin backs off."""
 
-    def sleep(self, secs):
+    def sleep(self, secs: float) -> None:
         if secs > 20:
             raise ix.TooManyRequestsException("Instagram asked to slow down")
         super().sleep(secs)
 
-    def handle_429(self, query_type):
+    def handle_429(self, query_type: str) -> None:
         raise ix.TooManyRequestsException("Instagram answered 429 Too Many Requests")
 
 
-def post_json(post, account):
-    media = []
+def post_json(post: instaloader.Post, account: str) -> PostOut:
+    media: list[Media] = []
     if post.typename == "GraphSidecar":
         for node in post.get_sidecar_nodes():
             media.append({"url": node.display_url, "video": bool(node.is_video)})
@@ -50,24 +79,29 @@ def post_json(post, account):
     }
 
 
-def fatal(kind, message):
+def fatal(kind: FatalKind, message: str) -> Fatal:
     return {"kind": kind, "message": message}
 
 
-def classify(err):
+def classify(err: ix.InstaloaderException) -> Fatal | None:
     if isinstance(err, (ix.LoginRequiredException, ix.LoginException)):
         return fatal("session", str(err))
-    if isinstance(err, (ix.TooManyRequestsException, ix.QueryReturnedBadRequestException,
-                        ix.QueryReturnedForbiddenException)):
+    blocked = (
+        ix.TooManyRequestsException,
+        ix.QueryReturnedBadRequestException,
+        ix.QueryReturnedForbiddenException,
+    )
+    if isinstance(err, blocked):
         return fatal("blocked", str(err))
     return None
 
 
-def run(request):
+def run(request: dict[str, Any]) -> Response:
     sessionid = urllib.parse.unquote(request["sessionid"].strip())
     user_id = sessionid.split(":", 1)[0]
     if not user_id.isdigit():
-        return {"posts": [], "errors": {}, "fatal": fatal("session", "That doesn't look like a sessionid cookie")}
+        bad = fatal("session", "That doesn't look like a sessionid cookie")
+        return {"posts": [], "errors": {}, "fatal": bad}
 
     loader = instaloader.Instaloader(
         quiet=True,
@@ -81,13 +115,17 @@ def run(request):
         iphone_support=False,
         rate_controller=lambda ctx: NoWaitRateController(ctx),
     )
-    loader.load_session("", {
-        "sessionid": sessionid,
-        "ds_user_id": user_id,
-        "csrftoken": secrets.token_hex(16),
-    })
+    loader.load_session(
+        "",
+        {
+            "sessionid": sessionid,
+            "ds_user_id": user_id,
+            "csrftoken": secrets.token_hex(16),
+        },
+    )
 
-    posts, errors = [], {}
+    posts: list[PostOut] = []
+    errors: dict[str, str] = {}
     first = request.get("first_pull_posts", 3)
     limit = request.get("max_posts", 12)
     for account in request["accounts"]:
@@ -117,11 +155,13 @@ def run(request):
     return {"posts": posts, "errors": errors, "fatal": None}
 
 
-def main():
+def main() -> None:
+    response: Response
     try:
         response = run(json.load(sys.stdin))
     except Exception as err:  # noqa: BLE001 - reported to the plugin, never a traceback
-        response = {"posts": [], "errors": {}, "fatal": fatal("error", f"{type(err).__name__}: {err}")}
+        failed = fatal("error", f"{type(err).__name__}: {err}")
+        response = {"posts": [], "errors": {}, "fatal": failed}
     json.dump(response, sys.stdout)
 
 

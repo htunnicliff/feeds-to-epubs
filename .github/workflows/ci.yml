@@ -37,7 +37,14 @@ jobs:
           restore-keys: |
             vite-task-${{ runner.os }}-${{ runner.arch }}-
 
+      # uv for the Instagram source's Python: ruff and ty (pyproject.toml).
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.12
+          enable-cache: true
+
       - run: vp check
+      - run: vp run check:python
       - run: vp run check:stack-config
       - run: vp test
       - run: vp run build
@@ -99,7 +106,8 @@ jobs:
       - name: Image runs as uid 10001 without package managers
         run: |
           test "$(docker run --rm --entrypoint id feeds-to-epubs:ci -u)" = 10001
-          ! docker run --rm --entrypoint sh feeds-to-epubs:ci -c 'command -v npm || command -v pnpm || command -v vp'
+          ! docker run --rm --entrypoint sh feeds-to-epubs:ci -c 'command -v npm || command -v pnpm || command -v vp || command -v uv || command -v pip || test -e /opt/instaloader/bin/pip'
+          docker run --rm --entrypoint /opt/instaloader/bin/python feeds-to-epubs:ci -c 'import instaloader'
 
   deploy:
     # Continuous deployment (#48): every push to main that passes `ci` and

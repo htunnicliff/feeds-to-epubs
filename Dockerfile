@@ -2,6 +2,11 @@
 # Multi-stage build for linux/arm64 (Raspberry Pi) and amd64 (dev).
 # Pinned by digest; Renovate updates the digest.
 ARG NODE_IMAGE=node:26-bookworm-slim@sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c
+# uv for the Python environment; keep in step with required-version in pyproject.toml.
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb
+
+# ---- uv: only mounted into the runtime stage's Python step ---------------
+FROM ${UV_IMAGE} AS uv
 
 # ---- build: install with Vite+, build the web client, deploy prod deps -----
 FROM ${NODE_IMAGE} AS build
@@ -38,15 +43,19 @@ ENV NODE_ENV=production \
     INSTALOADER_PYTHON=/opt/instaloader/bin/python
 # ImageMagick for the "Optimize images for e-ink" transform (#44), with a
 # deny-by-default policy: JPEG/PNG/GIF/WebP only, no delegates, small limits.
-# Python + instaloader (hash-pinned, docker/instaloader-requirements.txt) for
-# the Instagram source (#47).
-COPY docker/instaloader-requirements.txt /tmp/instaloader-requirements.txt
+# Python + instaloader for the Instagram source (#47): uv installs exactly what
+# uv.lock pins (hash-checked, wheels only, no dev tools) into /opt/instaloader
+# with Debian's python3. uv is mounted for this step only, so it never ships.
 RUN apt-get update \
- && apt-get install --yes --no-install-recommends imagemagick-6.q16 python3 python3-venv \
- && python3 -m venv /opt/instaloader \
- && /opt/instaloader/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: \
-      -r /tmp/instaloader-requirements.txt \
- && rm -rf /var/lib/apt/lists/* /tmp/instaloader-requirements.txt
+ && apt-get install --yes --no-install-recommends imagemagick-6.q16 python3 \
+ && rm -rf /var/lib/apt/lists/*
+RUN --mount=from=uv,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=bind,source=pyproject.toml,target=/tmp/py/pyproject.toml \
+    --mount=type=bind,source=uv.lock,target=/tmp/py/uv.lock \
+    UV_PROJECT_ENVIRONMENT=/opt/instaloader UV_PYTHON=/usr/bin/python3 \
+    UV_PYTHON_DOWNLOADS=never UV_NO_CACHE=1 UV_LINK_MODE=copy \
+    uv sync --project /tmp/py --locked --no-dev --no-build --no-install-project \
+ && /opt/instaloader/bin/python -c "import instaloader"
 COPY --chown=root:root --chmod=0444 docker/imagemagick-policy.xml /etc/ImageMagick-6/policy.xml
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --home-dir /nonexistent --shell /usr/sbin/nologin app \

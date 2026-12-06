@@ -1,0 +1,35 @@
+# Python for the Instagram source (#47): instaloader, run by
+# packages/server/src/plugins/sources/instagram/fetch.py. Managed with uv
+# (uv.lock pins every file by hash), linted and formatted with ruff, and type
+# checked with ty. Not a package: `uv sync` only builds the environment.
+[project]
+name = "feeds-to-epubs"
+version = "0.0.0"
+# The runtime image uses Debian bookworm's python3 (3.11).
+requires-python = ">=3.11"
+dependencies = ["instaloader==4.16.1"]
+
+[dependency-groups]
+dev = ["ruff==0.17.6", "ty==1.1.0"]
+
+[tool.uv]
+package = false
+# Like pnpm's minimumReleaseAge: skip releases younger than three days.
+exclude-newer = "3 days"
+# Wheels only: nothing is built from source, here or in the image.
+no-build = true
+required-version = ">=0.13.12"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+include = ["packages/server/src/**/*.py"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "BLE", "RUF", "ANN"]
+
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.src]
+include = ["packages/server/src"]

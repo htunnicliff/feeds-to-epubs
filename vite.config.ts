@@ -65,6 +65,13 @@ export default defineConfig({
         command: "vpx infra/scripts/check-stack-config.ts",
         cache: false,
       },
+      // The Instagram source's Python (pyproject.toml): ruff format and lint,
+      // then ty. Needs uv; `uv run --locked` syncs .venv from uv.lock first.
+      "check:python": {
+        command:
+          "uv run --locked ruff format --check && uv run --locked ruff check && uv run --locked ty check",
+        cache: false,
+      },
       epubcheck: {
         command: "vpx packages/server/scripts/epubcheck.ts",
         cache: { env: ["EPUBCHECK_JAR"] },

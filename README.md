@@ -26,6 +26,17 @@ vp run <task>         # run a cached task from vite.config.ts, e.g. typecheck:in
 node packages/server/src/main.ts   # run the server, no loader or flags needed
 ```
 
+### Python
+
+The Instagram source runs a small Python script (`packages/server/src/plugins/sources/instagram/fetch.py`) with [instaloader](https://instaloader.github.io/). Its tooling is from [Astral](https://astral.sh): [uv](https://docs.astral.sh/uv/) manages the dependencies (`pyproject.toml`, `uv.lock` with hashes for every file, wheels only, 3-day `exclude-newer`), [ruff](https://docs.astral.sh/ruff/) lints and formats, and [ty](https://docs.astral.sh/ty/) type checks.
+
+```sh
+uv sync               # create .venv from uv.lock (instaloader + ruff + ty)
+vp run check:python   # ruff format --check, ruff check, ty check
+uv run ruff format    # format the Python
+uv lock --upgrade-package instaloader   # bump instaloader when Instagram breaks it
+```
+
 `vp build` builds a single package, so at the workspace root use `vp run build` (or `vp -C packages/web build`).
 
 Git hooks are installed by `vp config` (run automatically after `vp install`); the pre-commit hook runs `vp staged`, which formats and lints staged files.
@@ -36,7 +47,7 @@ Git hooks are installed by `vp config` (run automatically after `vp install`); t
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pull requests and pushes to `main`: `vp check`, `vp test`, `vp run build` and `vp pm audit --level high`, with the frozen lockfile and the Vite Task cache restored between runs. Third-party actions are pinned by commit SHA and the workflow token is read-only.
+`.github/workflows/ci.yml` runs on pull requests and pushes to `main`: `vp check`, `vp run check:python` (ruff and ty), `vp test`, `vp run build` and `vp pm audit --level high`, with the frozen lockfile and the Vite Task cache restored between runs. Third-party actions are pinned by commit SHA and the workflow token is read-only.
 
 Renovate (`renovate.json`) waits 3 days after a release, groups minor and patch updates, and updates Vite+ in its own PR.
 
@@ -45,7 +56,7 @@ Renovate (`renovate.json`) waits 3 days after a release, groups minor and patch 
 The `Dockerfile` is multi-stage on `node:26-bookworm-slim` (pinned by digest):
 
 - **build:** installs with Vite+ (`vp install --frozen-lockfile`), builds `packages/web`, then `pnpm deploy --prod` copies the server with production dependencies only.
-- **runtime:** the server sources, its production `node_modules` and the built web assets. No Vite+, pnpm, npm or dev dependencies. Runs as uid 10001 under the Node permission model: it may read `/app`, `/data` and `/run/secrets`, write only `/data`, and use the network (`--allow-net`, which Node 26 requires for listening and outbound fetches). `docker/start.sh` sets these flags. With `IMAGE_PROCESSING=true` (on in `compose.yaml`) it also adds `--allow-child-process`, so the "Optimize images for e-ink" transform can run ImageMagick, which is installed with a deny-by-default policy (`docker/imagemagick-policy.xml`: JPEG, PNG, GIF and WebP only, no delegates, small memory and size limits).
+- **runtime:** the server sources, its production `node_modules`, the built web assets, and instaloader in `/opt/instaloader` (installed by `uv sync --locked --no-dev` from `uv.lock` with Debian's `python3`; uv is mounted for that step only). No Vite+, pnpm, npm, uv, pip or dev dependencies. Runs as uid 10001 under the Node permission model: it may read `/app`, `/data` and `/run/secrets`, write only `/data`, and use the network (`--allow-net`, which Node 26 requires for listening and outbound fetches). `docker/start.sh` sets these flags. With `IMAGE_PROCESSING=true` (on in `compose.yaml`) it also adds `--allow-child-process`, so the "Optimize images for e-ink" transform can run ImageMagick, which is installed with a deny-by-default policy (`docker/imagemagick-policy.xml`: JPEG, PNG, GIF and WebP only, no delegates, small memory and size limits).
 
 `compose.yaml` runs the app and `cloudflared` with no published ports, a read-only root filesystem, `cap_drop: [ALL]`, `no-new-privileges`, a tmpfs `/tmp`, a `./data` volume and file-based secrets. `IMAGE` and `PUBLIC_URL` come from `.env`; the tunnel token comes from a root-only `cloudflared.env`. Pulumi writes all of these on the Pi (see `infra/`).
 

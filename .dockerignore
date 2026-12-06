@@ -10,3 +10,5 @@ infra/Pulumi.*.yaml
 secrets
 compose*.yaml
 Dockerfile
+.venv
+.ruff_cache

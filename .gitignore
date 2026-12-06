@@ -39,3 +39,8 @@ data/
 # local unless added on purpose.
 infra/Pulumi.*.yaml
 !infra/Pulumi.prod.yaml
+
+# Python (uv)
+.venv/
+.ruff_cache/
+__pycache__/
