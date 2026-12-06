@@ -29,6 +29,29 @@ function duration(run: Run): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 }
 
+/**
+ * One line about a run: its status badge, what it delivered and when, linked
+ * to the run's log. `when` formats the time (UTC by default).
+ */
+export function runLine(
+  editionId: string,
+  run: Run | undefined,
+  when: (ms: number) => string = formatTime,
+): SafeHtml {
+  if (!run) return html`<span class="muted">Never built</span>`;
+  const what =
+    run.status === "success"
+      ? `${run.itemCount} item${run.itemCount === 1 ? "" : "s"}`
+      : run.status === "skipped"
+        ? "nothing new"
+        : run.status === "failed"
+          ? (run.error ?? "failed")
+          : "building now";
+  return html`${statusBadge(run)}
+    <a href="/editions/${editionId}/runs/${run.id}">${when(run.startedAt)}</a>
+    <span class="muted">· ${what}</span>`;
+}
+
 /** "Build now" form for an edition page. */
 export function buildNowForm(editionId: string, running: boolean): SafeHtml {
   return html`<form method="post" action="/editions/${editionId}/build" class="build-now">

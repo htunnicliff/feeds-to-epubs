@@ -17,7 +17,7 @@ import {
   schemaFields,
 } from "./forms.ts";
 import { downloadsSection } from "./downloads.ts";
-import { buildNowForm } from "./runs.ts";
+import { buildNowForm, formatTime, runLine } from "./runs.ts";
 import { html, type SafeHtml } from "./html.ts";
 import { renderPage } from "./layout.ts";
 import { SECRET_MAX } from "./sources.ts";
@@ -133,6 +133,8 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
       status?: number;
       /** Shown below the form, above the danger zone. */
       extra?: SafeHtml | null;
+      /** Shown above the form: the edition's status and actions. */
+      summary?: SafeHtml | null;
     },
   ): Response {
     const { edition, state } = opts;
@@ -165,7 +167,9 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
       status: opts.status,
       body: html`<p><a href="/editions">← Editions</a></p>
         <h1>${edition ? edition.name : "New edition"}</h1>
+        ${opts.summary ?? null}
         ${Object.keys(errors).length ? html`<p class="error" role="alert">Please fix the highlighted fields.</p>` : null}
+        ${opts.summary ? html`<h2>Settings</h2>` : null}
         <form method="post" action="${opts.action}" class="stack">
           <div class="field">
             <label for="name">Name</label>
@@ -312,6 +316,29 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
     });
   }
 
+  /** Last run, next build and waiting items, with Build now: the edition page's header. */
+  function editionStatus(edition: Edition): SafeHtml {
+    const lastRun = repo.listRuns(edition.ownerId, edition.id, 1)[0];
+    const waiting = repo.systemCountUnsent(edition.id);
+    const tz = edition.trigger.schedule.kind === "none" ? null : edition.trigger.schedule.timeZone;
+    const when = (ms: number) => (tz ? formatLocal(ms, tz) : formatTime(ms));
+    return html`<section class="panel" aria-label="Status">
+      <dl class="facts">
+        <dt>Last build</dt>
+        <dd>${runLine(edition.id, lastRun, when)}</dd>
+        <dt>Builds</dt>
+        <dd>
+          ${edition.enabled ? describeTrigger(edition) : html`<span class="badge">paused</span>`}
+        </dd>
+        <dt>Waiting</dt>
+        <dd>
+          ${waiting === 0 ? "No new items" : `${waiting} new item${waiting === 1 ? "" : "s"}`}
+        </dd>
+      </dl>
+      ${buildNowForm(edition.id, lastRun?.status === "running")}
+    </section>`;
+  }
+
   function save(
     session: Session,
     editionId: string,
@@ -418,10 +445,7 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
     return editionForm(session, plugin, {
       action: `/editions/${edition.id}`,
       edition,
-      extra: html`${buildNowForm(
-        edition.id,
-        repo.listRuns(session.user.id, edition.id, 1)[0]?.status === "running",
-      )}
+      summary: html`${editionStatus(edition)}
       ${await downloadsSection(deps, session.user.id, edition.id)}`,
     });
   });

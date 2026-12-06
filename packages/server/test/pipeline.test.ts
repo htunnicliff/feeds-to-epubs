@@ -287,4 +287,25 @@ describe("Build now and history pages", () => {
     ).text();
     expect(page).toContain(`action="/editions/${t.edition.id}/build"`);
   });
+
+  it("the edition page leads with its last build and waiting items", async () => {
+    const t = await setup();
+    const status = async () =>
+      (
+        await (await t.app.fetch(get(`/editions/${t.edition.id}`, { cookie: t.ada.cookie }))).text()
+      ).replace(/\s+/g, " ");
+    let page = await status();
+    expect(page).toContain("Never built");
+    expect(page).toContain("No new items");
+    expect(page.indexOf("Build now")).toBeLessThan(page.indexOf("Settings"));
+
+    t.state.items.push(item(1));
+    const run = await t.pipeline.runEdition(t.edition, "manual");
+    t.state.items.push(item(2), item(3));
+    await t.pipeline.pollSource(t.source);
+    page = await status();
+    expect(page).toContain(`href="/editions/${t.edition.id}/runs/${run!.id}"`);
+    expect(page).toContain("· 1 item");
+    expect(page).toContain("2 new items");
+  });
 });
