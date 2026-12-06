@@ -189,6 +189,44 @@ describe("items", () => {
   });
 });
 
+describe("item compaction", () => {
+  test("old items lose their content, keep deduping, and are never sent", async () => {
+    const { repo, ada, db } = await setup();
+    const src = makeSource(repo, ada);
+    const ed = makeEdition(repo, ada);
+    repo.setEditionSources(ada, ed.id, [src.id]);
+    const big = item("old", 1, {
+      url: "https://example.com/old",
+      author: "A",
+      assets: [{ ref: "cid:x", mime: "image/png", data: new Uint8Array(1000) }],
+    });
+    repo.systemUpsertItems(src.id, [big, item("no-url")], 1_000);
+    repo.systemUpsertItems(src.id, [item("new")], 5_000);
+
+    expect(repo.systemCompactItems(2_000, 9_000)).toBe(2);
+    expect(repo.systemCompactItems(2_000, 9_000)).toBe(0);
+    const rows = db
+      .prepare("SELECT item_id, payload, compacted_at FROM item ORDER BY item_id")
+      .all() as { item_id: string; payload: string; compacted_at: number | null }[];
+    const old = rows.find((r) => r.item_id === "old")!;
+    expect(JSON.parse(old.payload)).toEqual({
+      id: "old",
+      title: "Item old",
+      publishedAt: 1,
+      url: "https://example.com/old",
+      html: "",
+      assets: [],
+    });
+    expect(old.compacted_at).toBe(9_000);
+    expect(JSON.parse(rows.find((r) => r.item_id === "no-url")!.payload)).not.toHaveProperty("url");
+
+    expect(repo.systemUnsentItems(ed.id).map((u) => u.item.id)).toEqual(["new"]);
+    expect(repo.systemCountUnsent(ed.id)).toBe(1);
+    // Still deduped: the source re-listing it adds nothing.
+    expect(repo.systemUpsertItems(src.id, [big])).toBe(0);
+  });
+});
+
 describe("runs", () => {
   test("one running run per edition; finishing frees the lock", async () => {
     const { repo, ada } = await setup();

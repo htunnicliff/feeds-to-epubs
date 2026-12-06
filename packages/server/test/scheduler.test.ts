@@ -252,3 +252,31 @@ describe("start and stop", () => {
     expect(t.state.pulls).toBe(1);
   });
 });
+
+describe("item compaction", () => {
+  it("compacts items past retention on the first tick, then once a day", async () => {
+    const t = await setup();
+    const day = 24 * 60 * 60_000;
+    const start = Date.now();
+    t.repo.systemUpsertItems(
+      t.source.id,
+      [{ id: "a", title: "A", publishedAt: 1, html: "<p>a</p>", assets: [] }],
+      start - 31 * day,
+    );
+    t.setNow(start);
+    await t.scheduler.tick();
+    expect(t.repo.systemCountUnsent(t.edition.id)).toBe(0);
+
+    t.repo.systemUpsertItems(
+      t.source.id,
+      [{ id: "b", title: "B", publishedAt: 2, html: "<p>b</p>", assets: [] }],
+      start - 40 * day,
+    );
+    t.setNow(start + day - 1);
+    await t.scheduler.tick();
+    expect(t.repo.systemCountUnsent(t.edition.id)).toBe(1);
+    t.setNow(start + day);
+    await t.scheduler.tick();
+    expect(t.repo.systemCountUnsent(t.edition.id)).toBe(0);
+  });
+});

@@ -129,6 +129,8 @@ How it works: Better Auth's `mcp()` plugin makes the app an OAuth 2.1 authorizat
 
 The server backs up its database once a day, shortly after 09:00 UTC (or at the first chance after a restart, if that slot was missed). Backups are consistent online copies made with SQLite's backup API, written to `data/backups/app-<UTC time>.db` (on the Pi, `/opt/feeds-to-epubs/data/backups/`). The newest 14 are kept; set `BACKUP_KEEP` to change that. A failed backup is logged as `"database backup failed"` and retried on the next scheduler tick.
 
+Items keep their full content (HTML and embedded images) for 30 days after they were fetched. After that, a daily pass cuts each one down to its title and link: the row stays so the source never re-adds it, but a compacted item is no longer sent, even by an edition that hasn't delivered it yet. This keeps the database, and each of its backups, from growing with every newsletter ever received.
+
 The database holds accounts, passkeys, editions, sources, run history and plugin secrets. Built EPUBs live in `data/editions/` and are not part of the backup; they can be rebuilt or are already delivered.
 
 Backups sit on the same disk as the database, so they protect against bad data, not a dead SD card. To keep a copy elsewhere, pull the newest one over Tailscale now and then:

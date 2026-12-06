@@ -20,7 +20,16 @@ export interface SchedulerDeps {
   watchers?: Watchers;
   /** Nightly database backups (#45). */
   backups?: Backups;
+  /**
+   * How long items keep their full content (HTML and images). Older items
+   * are compacted once a day; see Repo.systemCompactItems. Default 30 days.
+   */
+  itemRetentionMs?: number;
 }
+
+/** Items keep their content this long by default. */
+export const ITEM_RETENTION_MS = 30 * 24 * 60 * 60_000;
+const COMPACT_EVERY_MS = 24 * 60 * 60_000;
 
 export interface TickResult {
   /** Edition ids whose schedule started a run. */
@@ -49,6 +58,7 @@ export class Scheduler {
   /** Set by stop(): a tick in progress stops starting new work. */
   #halted = false;
   #abort = new AbortController();
+  #lastCompactAt = Number.NEGATIVE_INFINITY;
 
   constructor(deps: SchedulerDeps) {
     this.#deps = deps;
@@ -120,8 +130,25 @@ export class Scheduler {
 
     const polled = await this.#pollDueSources(now);
     const threshold = this.#checkThresholds(now);
+    this.#compactIfDue(now);
     const backup = await this.#backupIfDue(now);
     return { scheduled, threshold, polled, ...(backup ? { backup } : {}) };
+  }
+
+  /** Once a day (and on start), compact items past their retention. */
+  #compactIfDue(now: number): void {
+    if (this.#halted || now - this.#lastCompactAt < COMPACT_EVERY_MS) return;
+    this.#lastCompactAt = now;
+    const { repo, log } = this.#deps;
+    try {
+      const n = repo.systemCompactItems(
+        now - (this.#deps.itemRetentionMs ?? ITEM_RETENTION_MS),
+        now,
+      );
+      if (n > 0) log.info("old items compacted", { items: n });
+    } catch (err) {
+      log.error("item compaction failed", { err });
+    }
   }
 
   async #backupIfDue(now: number): Promise<string | undefined> {

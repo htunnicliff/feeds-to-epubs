@@ -481,7 +481,8 @@ export class Repo {
       .prepare(
         `SELECT i.id, i.source_instance_id, i.payload, i.fetched_at FROM item i
          JOIN edition_source es ON es.source_instance_id = i.source_instance_id AND es.edition_id = ?
-         WHERE NOT EXISTS (SELECT 1 FROM edition_item ei WHERE ei.edition_id = ? AND ei.item_id = i.id)
+         WHERE i.compacted_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM edition_item ei WHERE ei.edition_id = ? AND ei.item_id = i.id)
          ORDER BY i.published_at, i.id LIMIT ?`,
       )
       .all(editionId, editionId, limit) as {
@@ -502,10 +503,34 @@ export class Repo {
     const r = this.db
       .prepare(
         `SELECT COUNT(*) AS n FROM item i JOIN edition_source es ON es.source_instance_id = i.source_instance_id AND es.edition_id = ?
-         WHERE NOT EXISTS (SELECT 1 FROM edition_item ei WHERE ei.edition_id = ? AND ei.item_id = i.id)`,
+         WHERE i.compacted_at IS NULL AND NOT EXISTS (SELECT 1 FROM edition_item ei WHERE ei.edition_id = ? AND ei.item_id = i.id)`,
       )
       .get(editionId, editionId) as { n: number };
     return r.n;
+  }
+
+  /**
+   * Cut items fetched before `before` down to a stub: no HTML, no images.
+   * The row stays, so the source's dedupe still recognises the item, but it
+   * is never sent again (see systemUnsentItems). Returns how many were cut.
+   */
+  systemCompactItems(before: number, now = Date.now()): number {
+    return Number(
+      this.db
+        .prepare(
+          // json_patch drops keys whose value is null (an item without a url).
+          `UPDATE item SET compacted_at = ?, payload = json_patch(
+             json_object(
+               'id', json_extract(payload, '$.id'),
+               'title', json_extract(payload, '$.title'),
+               'publishedAt', json_extract(payload, '$.publishedAt'),
+               'html', '',
+               'assets', json('[]')),
+             json_object('url', json_extract(payload, '$.url')))
+           WHERE fetched_at < ? AND compacted_at IS NULL`,
+        )
+        .run(now, before).changes,
+    );
   }
 
   systemMarkSent(editionId: string, itemPks: number[], runId: string): void {
