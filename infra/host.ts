@@ -31,6 +31,8 @@ export function bootstrapHost(config: StackConfig): command.remote.Command {
   const env = `LAN_CIDR='${config.pi.lanCidr}' APP_DIR='${APP_DIR}' DEDICATED=${dedicated}`;
   return new command.remote.Command("bootstrap", {
     connection: connection(config),
+    // sshd doesn't AcceptEnv PULUMI_COMMAND_*, so don't pass previous output (avoids a warning).
+    addPreviousOutputInEnv: false,
     create: `sudo ${env} bash -s`,
     stdin: script,
     triggers: [hash, config.pi.lanCidr, dedicated],

@@ -34,6 +34,8 @@ export function deploy(args: {
       `secret-${name}`,
       {
         connection: conn,
+        // sshd doesn't AcceptEnv PULUMI_COMMAND_*, so don't pass previous output (avoids a warning per command).
+        addPreviousOutputInEnv: false,
         create: `sudo install -m 0400 -o ${APP_UID} -g ${APP_UID} /dev/stdin ${APP_DIR}/secrets/${name}`,
         stdin: value,
         logging: "stderr",
@@ -50,6 +52,7 @@ export function deploy(args: {
     "cloudflared-env",
     {
       connection: conn,
+      addPreviousOutputInEnv: false,
       create: `sudo install -m 0400 -o root -g root /dev/stdin ${APP_DIR}/cloudflared.env`,
       stdin: pulumi.interpolate`TUNNEL_TOKEN=${tunnelToken}\n`,
       logging: "stderr",
@@ -75,6 +78,7 @@ export function deploy(args: {
     "dotenv",
     {
       connection: conn,
+      addPreviousOutputInEnv: false,
       create: `sudo install -m 0644 -o root -g root /dev/stdin ${APP_DIR}/.env`,
       stdin: pulumi.interpolate`IMAGE=${image.ref}\nPUBLIC_URL=https://${config.hostname}\n`,
       logging: "stderr",
@@ -86,6 +90,7 @@ export function deploy(args: {
     "ghcr-login",
     {
       connection: conn,
+      addPreviousOutputInEnv: false,
       create: pulumi.interpolate`sudo docker login ghcr.io --username ${config.ghcr.username} --password-stdin`,
       stdin: config.ghcr.pullToken,
       logging: "stderr",
@@ -104,6 +109,7 @@ export function deploy(args: {
     "compose-up",
     {
       connection: conn,
+      addPreviousOutputInEnv: false,
       create: [
         `cd ${APP_DIR}`,
         "sudo install -m 0644 -o root -g root stage/compose.yaml compose.yaml",
