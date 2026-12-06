@@ -1,46 +1,59 @@
 /**
- * What the Pulumi program reads from the environment rather than stack config
- * (#49). Kept free of Pulumi imports so scripts and tests can use it.
+ * Every deploy setting comes from environment variables, filled from
+ * 1Password by `op run` locally and by load-secrets-action in CI (#49). The
+ * stack file keeps only the passphrase salt. Kept free of Pulumi imports so
+ * scripts and tests can use it.
  */
 
-/** Environment variables the program reads, and what each one is. */
+/** Required variables, and what each one is. */
 export const ENV = {
   CLOUDFLARE_API_TOKEN: "Cloudflare API token (Tunnel, DNS and WAF edit)",
   CLOUDFLARE_ACCOUNT_ID: "Cloudflare account id",
   CLOUDFLARE_ZONE_ID: "Cloudflare zone id of the app's hostname",
+  APP_HOSTNAME: "public hostname of the app, e.g. feeds.example.com",
   PI_HOST: "the Pi's address (Tailscale name or IP)",
-  PI_SSH_KEY: "private SSH key for the Pi user",
+  PI_USER: "the user Pulumi logs in as on the Pi",
+  PI_SSH_KEY: "private SSH key for PI_USER",
+  PI_LAN_CIDR: "IPv4 CIDR allowed to SSH when the Pi is dedicated, e.g. 192.168.1.0/24",
+  PI_DEDICATED:
+    '"true" if the Pi runs only this app (bootstrap manages ufw, daemon.json and sshd), else "false"',
+  GHCR_REPO: "image repository, ghcr.io/<owner>/<name>",
   GHCR_PULL_TOKEN: "GHCR token with read:packages (stored on the Pi)",
   GHCR_PUSH_TOKEN: "GHCR token with write:packages (pushes the image)",
 } as const;
 export type EnvName = keyof typeof ENV;
 
+/** Optional variables, and their defaults. */
+export const OPTIONAL_ENV = {
+  PI_PORT: "22",
+  /** Defaults to the owner in GHCR_REPO. */
+  GHCR_USERNAME: "",
+  /** Bump by one to rotate PLUGIN_MASTER_KEY (see README). */
+  PLUGIN_KEY_GENERATION: "1",
+} as const;
+export type OptionalEnvName = keyof typeof OPTIONAL_ENV;
+
+/** Stack config keys outside the project's namespace that used to hold settings. */
+const RETIRED_FOREIGN_KEYS = ["cloudflare:apiToken"];
+
 /**
- * Stack config keys that used to hold these values. If one is still set, a
- * stale value could be mistaken for the real one, so the program refuses to
- * run until it's removed. Keys without a namespace belong to the project.
+ * Stack config keys that must not be set: everything in the project's own
+ * namespace, plus the old provider token. A stale value could be mistaken
+ * for the real one, so the program refuses to run until they're removed.
  */
-export const RETIRED_KEYS: Record<string, EnvName> = {
-  "cloudflare:apiToken": "CLOUDFLARE_API_TOKEN",
-  accountId: "CLOUDFLARE_ACCOUNT_ID",
-  zoneId: "CLOUDFLARE_ZONE_ID",
-  "pi.host": "PI_HOST",
-  "pi.sshKey": "PI_SSH_KEY",
-  "ghcr.pullToken": "GHCR_PULL_TOKEN",
-  "ghcr.pushToken": "GHCR_PUSH_TOKEN",
-};
+export function retiredKeys(keys: string[], project: string): string[] {
+  return keys.filter((k) => k.startsWith(`${project}:`) || RETIRED_FOREIGN_KEYS.includes(k));
+}
 
 /**
  * Problems with a committed stack file's text: encrypted secrets or any
- * retired key. Returns one message per problem.
+ * setting. Returns one message per problem.
  */
 export function stackFileProblems(text: string, project = "feeds-to-epubs"): string[] {
   const problems: string[] = [];
   if (/^\s+secure:/m.test(text)) problems.push("holds an encrypted (secure:) value");
-  for (const [key, env] of Object.entries(RETIRED_KEYS)) {
-    const full = key.includes(":") ? key : `${project}:${key}`;
-    const re = new RegExp(`^\\s*${full.replaceAll(".", "\\.")}\\s*:`, "m");
-    if (re.test(text)) problems.push(`sets ${full} (use the ${env} environment variable)`);
-  }
+  const keys = [...text.matchAll(/^\s+([\w.-]+:[\w.-]+)\s*:/gm)].map((m) => m[1]);
+  for (const key of retiredKeys(keys, project))
+    problems.push(`sets ${key} (settings come from 1Password via environment variables)`);
   return problems;
 }

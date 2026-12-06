@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { normalizeKey, resolveConfig } from "../config.ts";
-import { stackFileProblems } from "../env.ts";
+import { ENV, stackFileProblems } from "../env.ts";
 
 const KEY = "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----";
 
@@ -9,18 +9,15 @@ const env = {
   CLOUDFLARE_API_TOKEN: "cf-token",
   CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789ABCDEF",
   CLOUDFLARE_ZONE_ID: "fedcba9876543210fedcba9876543210",
+  APP_HOSTNAME: "Feeds.Example.com",
   PI_HOST: "pi.tail1234.ts.net",
+  PI_USER: "admin",
   PI_SSH_KEY: KEY,
+  PI_LAN_CIDR: "100.64.0.0/10",
+  PI_DEDICATED: "false",
+  GHCR_REPO: "ghcr.io/Owner/feeds-to-epubs",
   GHCR_PULL_TOKEN: "pull",
   GHCR_PUSH_TOKEN: "push",
-};
-
-const config = {
-  "feeds-to-epubs:hostname": "Feeds.Example.com",
-  "feeds-to-epubs:pi.user": "admin",
-  "feeds-to-epubs:pi.lanCidr": "100.64.0.0/10",
-  "feeds-to-epubs:pi.dedicated": "false",
-  "feeds-to-epubs:ghcr.repo": "ghcr.io/Owner/feeds-to-epubs",
 };
 
 const resolve = (
@@ -28,12 +25,12 @@ const resolve = (
 ) =>
   resolveConfig({
     project: "feeds-to-epubs",
-    config: { ...config, ...over.config },
+    config: { "cloudflare:accountId": "harmless provider default", ...over.config },
     env: { ...env, ...over.env },
   });
 
 describe("resolveConfig", () => {
-  it("combines stack settings with credentials from the environment", () => {
+  it("reads every setting from the environment", () => {
     expect(resolve()).toEqual({
       cloudflare: {
         apiToken: "cf-token",
@@ -59,26 +56,41 @@ describe("resolveConfig", () => {
     });
   });
 
+  it("takes the optional settings when given", () => {
+    const c = resolve({
+      env: {
+        PI_PORT: "2222",
+        GHCR_USERNAME: "bot",
+        PLUGIN_KEY_GENERATION: "3",
+        PI_DEDICATED: "TRUE",
+      },
+    });
+    expect(c.pi).toMatchObject({ port: 2222, dedicated: true });
+    expect(c.ghcr.username).toBe("bot");
+    expect(c.pluginKeyGeneration).toBe(3);
+  });
+
   it("names every missing variable and points to op run", () => {
     expect(() => resolve({ env: { PI_HOST: undefined, GHCR_PUSH_TOKEN: "  " } })).toThrow(
       /Missing environment variables: PI_HOST \(.*\); GHCR_PUSH_TOKEN \(.*\)\. Run Pulumi through 1Password: `vp run deploy`/,
     );
   });
 
-  it("refuses to run while a retired key is still in stack config", () => {
+  it("requires an explicit PI_DEDICATED, so a shared Pi is never locked down by default", () => {
+    expect(() => resolve({ env: { PI_DEDICATED: undefined } })).toThrow(/PI_DEDICATED/);
+    expect(() => resolve({ env: { PI_DEDICATED: "no" } })).toThrow(/PI_DEDICATED="no" is invalid/);
+  });
+
+  it("refuses to run while stack config still holds a setting", () => {
     for (const key of [
       "cloudflare:apiToken",
       "feeds-to-epubs:accountId",
-      "feeds-to-epubs:zoneId",
-      "feeds-to-epubs:pi.host",
-      "feeds-to-epubs:pi.sshKey",
-      "feeds-to-epubs:ghcr.pullToken",
-      "feeds-to-epubs:ghcr.pushToken",
+      "feeds-to-epubs:hostname",
+      "feeds-to-epubs:pi.dedicated",
+      "feeds-to-epubs:pluginKeyGeneration",
     ]) {
       expect(() => resolve({ config: { [key]: "stale" } })).toThrow(
-        new RegExp(
-          `still sets ${key.replace("feeds-to-epubs:", "").replaceAll(".", "\\.")}\\b.*pulumi config rm`,
-        ),
+        new RegExp(`still sets ${key.replaceAll(".", "\\.")}\\..*pulumi config rm`),
       );
     }
   });
@@ -88,14 +100,12 @@ describe("resolveConfig", () => {
       /CLOUDFLARE_ZONE_ID="example.com" is invalid: 32 hex/,
     );
     expect(() => resolve({ env: { PI_HOST: "pi; rm -rf /" } })).toThrow(/PI_HOST=.* is invalid/);
-    expect(() => resolve({ config: { "feeds-to-epubs:hostname": "" } })).toThrow(
-      /Missing stack config "hostname"/,
-    );
-    expect(() => resolve({ config: { "feeds-to-epubs:pi.dedicated": "yes" } })).toThrow(
-      /pi\.dedicated=yes must be true or false/,
-    );
-    expect(() => resolve({ config: { "feeds-to-epubs:pluginKeyGeneration": "0" } })).toThrow(
-      /pluginKeyGeneration=0 must be an integer of at least 1/,
+    expect(() => resolve({ env: { APP_HOSTNAME: "localhost" } })).toThrow(/APP_HOSTNAME/);
+    expect(() => resolve({ env: { PI_USER: "admin; id" } })).toThrow(/PI_USER=.* is invalid/);
+    expect(() => resolve({ env: { PI_LAN_CIDR: "everyone" } })).toThrow(/PI_LAN_CIDR/);
+    expect(() => resolve({ env: { PI_PORT: "70000" } })).toThrow(/PI_PORT="70000" is invalid/);
+    expect(() => resolve({ env: { PLUGIN_KEY_GENERATION: "0" } })).toThrow(
+      /PLUGIN_KEY_GENERATION="0" is invalid/,
     );
     expect(resolve({ env: { PI_HOST: "100.101.102.103" } }).pi.host).toBe("100.101.102.103");
   });
@@ -109,25 +119,50 @@ describe("normalizeKey", () => {
 });
 
 describe("committed stack files", () => {
-  it("prod holds no secrets or private identifiers", () => {
+  it("prod holds no settings or secrets", () => {
     const text = readFileSync(new URL("../Pulumi.prod.yaml", import.meta.url), "utf8");
     expect(stackFileProblems(text)).toEqual([]);
   });
 
-  it("flags secure values and retired keys", () => {
+  it("flags secure values and any setting", () => {
     const text = [
+      "encryptionsalt: v1:abc",
       "config:",
       "  cloudflare:apiToken:",
       "    secure: v1:abc",
-      "  feeds-to-epubs:zoneId: 0123",
-      "  feeds-to-epubs:pi.host: 10.0.0.2",
-      "  feeds-to-epubs:pi.hostname: fine",
+      "  feeds-to-epubs:hostname: feeds.example.com",
+      "  aws:region: harmless",
     ].join("\n");
     expect(stackFileProblems(text)).toEqual([
       "holds an encrypted (secure:) value",
-      "sets cloudflare:apiToken (use the CLOUDFLARE_API_TOKEN environment variable)",
-      "sets feeds-to-epubs:zoneId (use the CLOUDFLARE_ZONE_ID environment variable)",
-      "sets feeds-to-epubs:pi.host (use the PI_HOST environment variable)",
+      "sets cloudflare:apiToken (settings come from 1Password via environment variables)",
+      "sets feeds-to-epubs:hostname (settings come from 1Password via environment variables)",
     ]);
+  });
+});
+
+describe("1Password references", () => {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
+  const refs = (text: string, re: RegExp) =>
+    Object.fromEntries([...text.matchAll(re)].map((m) => [m[1], m[2]]));
+  const local = refs(read("../op.env"), /^([A-Z_]+)="(op:\/\/[^"]+)"$/gm);
+  const ci = refs(read("../../.github/workflows/ci.yml"), /^\s+([A-Z_]+): (op:\/\/\S.*)$/gm);
+  const pulumiEnv = [
+    "PULUMI_BACKEND_URL",
+    "PULUMI_CONFIG_PASSPHRASE",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+  ];
+
+  it("op.env and the CI deploy job cover every required variable", () => {
+    for (const name of [...Object.keys(ENV), ...pulumiEnv]) {
+      expect(local[name], `op.env ${name}`).toBeDefined();
+      expect(ci[name], `ci.yml ${name}`).toBeDefined();
+    }
+  });
+
+  it("CI reads the same items as local deploys, apart from the SSH key", () => {
+    for (const [name, ref] of Object.entries(local))
+      if (name !== "PI_SSH_KEY") expect(ci[name], name).toBe(ref);
   });
 });

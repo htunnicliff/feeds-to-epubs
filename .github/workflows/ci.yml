@@ -136,55 +136,59 @@ jobs:
       # the registry build cache image.ts uses.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # Everything comes from the 1Password vault the service account can
-      # read. Values stay step outputs (masked), passed only to the steps
-      # that need them, rather than exported to every later step.
-      - name: Load deploy secrets from 1Password
-        id: op
+      # Tailscale credentials first, as masked step outputs passed only to
+      # the next step. The CI vault items live beside the deploy item.
+      - name: Load Tailscale credentials from 1Password
+        id: ts
         uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
         with:
           export-env: false
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          CLOUDFLARE_API_TOKEN: op://feeds-to-epubs/Deploy/cloudflare-api-token
-          CLOUDFLARE_ACCOUNT_ID: op://feeds-to-epubs/Deploy/cloudflare-account-id
-          CLOUDFLARE_ZONE_ID: op://feeds-to-epubs/Deploy/cloudflare-zone-id
-          PI_HOST: op://feeds-to-epubs/Deploy/pi-host
-          GHCR_PULL_TOKEN: op://feeds-to-epubs/Deploy/ghcr-pull-token
-          GHCR_PUSH_TOKEN: op://feeds-to-epubs/Deploy/ghcr-push-token
-          PULUMI_BACKEND_URL: op://feeds-to-epubs/Deploy/pulumi-backend-url
-          PULUMI_CONFIG_PASSPHRASE: op://feeds-to-epubs/Deploy/pulumi-passphrase
-          AWS_ACCESS_KEY_ID: op://feeds-to-epubs/Deploy/r2-access-key-id
-          AWS_SECRET_ACCESS_KEY: op://feeds-to-epubs/Deploy/r2-secret-access-key
-          # A key authorized only on the Pi, not your personal key.
-          PI_SSH_KEY: op://feeds-to-epubs/Pi deploy key/private key?ssh-format=openssh
-          TS_OAUTH_CLIENT_ID: op://feeds-to-epubs/Tailscale CI/client-id
-          TS_OAUTH_SECRET: op://feeds-to-epubs/Tailscale CI/client-secret
+          TS_OAUTH_CLIENT_ID: op://Dev/feeds-to-epubs-deploy/ci/tailscale-client-id
+          TS_OAUTH_SECRET: op://Dev/feeds-to-epubs-deploy/ci/tailscale-client-secret
+          PI_HOST: op://Dev/feeds-to-epubs-deploy/config/pi-host
 
       # Joins the tailnet as an ephemeral tag:ci node (removed when the job
       # ends); the tailnet policy lets tag:ci reach only the Pi's SSH port.
       - name: Join the tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
-          oauth-client-id: ${{ steps.op.outputs.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ steps.op.outputs.TS_OAUTH_SECRET }}
+          oauth-client-id: ${{ steps.ts.outputs.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ steps.ts.outputs.TS_OAUTH_SECRET }}
           tags: tag:ci
-          ping: ${{ steps.op.outputs.PI_HOST }}
+          ping: ${{ steps.ts.outputs.PI_HOST }}
+
+      # Every deploy setting, from the same 1Password item as infra/op.env
+      # (keep the two in step). Exported (masked) only now, so just the
+      # Pulumi step below sees them.
+      - name: Load deploy settings from 1Password
+        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          CLOUDFLARE_API_TOKEN: op://Dev/feeds-to-epubs-deploy/cloudflare/api-token
+          CLOUDFLARE_ACCOUNT_ID: op://Dev/feeds-to-epubs-deploy/cloudflare/account-id
+          CLOUDFLARE_ZONE_ID: op://Dev/feeds-to-epubs-deploy/cloudflare/zone-id
+          AWS_ACCESS_KEY_ID: op://Dev/feeds-to-epubs-deploy/cloudflare/r2-access-key-id
+          AWS_SECRET_ACCESS_KEY: op://Dev/feeds-to-epubs-deploy/cloudflare/r2-secret-access-key
+          APP_HOSTNAME: op://Dev/feeds-to-epubs-deploy/config/hostname
+          PI_HOST: op://Dev/feeds-to-epubs-deploy/config/pi-host
+          PI_USER: op://Dev/feeds-to-epubs-deploy/config/pi-user
+          PI_LAN_CIDR: op://Dev/feeds-to-epubs-deploy/config/pi-lan-cidr
+          PI_DEDICATED: op://Dev/feeds-to-epubs-deploy/config/pi-dedicated
+          GHCR_REPO: op://Dev/feeds-to-epubs-deploy/github/ghcr-repo
+          GHCR_PULL_TOKEN: op://Dev/feeds-to-epubs-deploy/github/ghcr-pull-token
+          GHCR_PUSH_TOKEN: op://Dev/feeds-to-epubs-deploy/github/ghcr-push-token
+          PULUMI_BACKEND_URL: op://Dev/feeds-to-epubs-deploy/pulumi/backend-url
+          PULUMI_CONFIG_PASSPHRASE: op://Dev/feeds-to-epubs-deploy/pulumi/passphrase
+          # A key authorized only on the Pi, not your personal key.
+          PI_SSH_KEY: op://Dev/feeds-to-epubs-pi-deploy-key/private key?ssh-format=openssh
 
       - name: pulumi up
         working-directory: infra
         env:
-          CLOUDFLARE_API_TOKEN: ${{ steps.op.outputs.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ steps.op.outputs.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_ZONE_ID: ${{ steps.op.outputs.CLOUDFLARE_ZONE_ID }}
-          PI_HOST: ${{ steps.op.outputs.PI_HOST }}
-          PI_SSH_KEY: ${{ steps.op.outputs.PI_SSH_KEY }}
-          GHCR_PULL_TOKEN: ${{ steps.op.outputs.GHCR_PULL_TOKEN }}
-          GHCR_PUSH_TOKEN: ${{ steps.op.outputs.GHCR_PUSH_TOKEN }}
-          PULUMI_BACKEND_URL: ${{ steps.op.outputs.PULUMI_BACKEND_URL }}
-          PULUMI_CONFIG_PASSPHRASE: ${{ steps.op.outputs.PULUMI_CONFIG_PASSPHRASE }}
-          AWS_ACCESS_KEY_ID: ${{ steps.op.outputs.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ steps.op.outputs.AWS_SECRET_ACCESS_KEY }}
           PULUMI_SKIP_UPDATE_CHECK: "true"
         run: |
           node --version

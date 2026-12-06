@@ -1,10 +1,4 @@
-# Plain, non-identifying settings only (#49). Credentials, the Cloudflare
-# account and zone ids and the Pi's address come from environment variables
-# (see op.env); `vp run check:stack-config` rejects them here.
+# Only the passphrase provider's salt (not secret). Every setting comes from
+# 1Password through environment variables (op.env, #49);
+# `vp run check:stack-config` rejects any setting here.
 encryptionsalt: v1:oTJ5qn5EXN8=:v1:JpdkLIw8zhHEcrl+:9m9dP04Y1k7yDbOEdMb/u3iRLbCvpA==
-config:
-  feeds-to-epubs:hostname: feeds2epubs.tunnicliff.co
-  feeds-to-epubs:pi.user: admin
-  feeds-to-epubs:pi.lanCidr: 100.64.0.0/10
-  feeds-to-epubs:pi.dedicated: "false"
-  feeds-to-epubs:ghcr.repo: ghcr.io/htunnicliff/feeds-to-epubs

@@ -1,13 +1,12 @@
 import * as pulumi from "@pulumi/pulumi";
-import { ENV, type EnvName, RETIRED_KEYS } from "./env.ts";
+import { ENV, type EnvName, OPTIONAL_ENV, type OptionalEnvName, retiredKeys } from "./env.ts";
 
-export { ENV, RETIRED_KEYS };
+export { ENV, OPTIONAL_ENV };
 
 /**
- * Typed stack configuration. Plain settings come from the committed
- * `Pulumi.prod.yaml`; credentials and the identifiers kept out of the
- * public repo come from environment variables (see ENV and op.env), never
- * from stack config, so nothing secret is ever written to git (#49).
+ * Typed deploy configuration. Every value comes from environment variables
+ * (see env.ts and op.env), filled from 1Password, so no setting, secret or
+ * not, is written to git or to stack config (#49).
  */
 export interface StackConfig {
   cloudflare: {
@@ -75,9 +74,9 @@ export function normalizeKey(key: string): string {
 }
 
 /**
- * Build the configuration from stack config (`project` keys without their
- * namespace, other namespaces as `ns:key`) and the environment. Pure, so it
- * can be tested without a Pulumi engine.
+ * Build the configuration from the environment, refusing any setting still
+ * in stack config (`project:key` or a retired provider key). Pure, so it can
+ * be tested without a Pulumi engine.
  */
 export function resolveConfig(input: {
   project: string;
@@ -85,17 +84,11 @@ export function resolveConfig(input: {
   env: Record<string, string | undefined>;
 }): PlainConfig {
   const { project, env } = input;
-  // Accept either `project:key` or `key` for the project's own keys.
-  const config: Record<string, string> = {};
-  for (const [k, v] of Object.entries(input.config))
-    config[k.startsWith(`${project}:`) ? k.slice(project.length + 1) : k] = v;
-
-  const stale = Object.keys(RETIRED_KEYS).filter((k) => k in config);
+  const stale = retiredKeys(Object.keys(input.config), project);
   if (stale.length > 0)
     throw new Error(
-      `Stack config still sets ${stale.join(", ")}. These now come from environment variables ` +
-        `(${stale.map((k) => RETIRED_KEYS[k]).join(", ")}). Remove them with ` +
-        `\`pulumi config rm <key>\` (namespace "${project}:" for the project's own keys).`,
+      `Stack config still sets ${stale.join(", ")}. Every setting now comes from 1Password ` +
+        "through environment variables (see infra/op.env). Remove them with `pulumi config rm <key>`.",
     );
 
   const missing = (Object.keys(ENV) as EnvName[]).filter((n) => !env[n]?.trim());
@@ -105,77 +98,66 @@ export function resolveConfig(input: {
         `${missing.map((n) => `${n} (${ENV[n]})`).join("; ")}. ` +
         "Run Pulumi through 1Password: `vp run deploy` or `op run --env-file=op.env -- pulumi …` in infra/.",
     );
-  const fromEnv = (n: EnvName) => env[n]!.trim();
-
-  const require = (key: string): string => {
-    const v = config[key];
-    if (v === undefined || v === "")
-      throw new Error(`Missing stack config "${key}": pulumi config set ${key} <value>`);
+  const required = (n: EnvName) => env[n]!.trim();
+  const optional = (n: OptionalEnvName) => env[n]?.trim() || OPTIONAL_ENV[n];
+  const integer = (n: OptionalEnvName, min: number, max = Number.MAX_SAFE_INTEGER): number => {
+    const raw = optional(n);
+    const v = Number(raw);
+    if (!Number.isInteger(v) || v < min || v > max)
+      throw new Error(`${n}="${raw}" is invalid: an integer from ${min} to ${max}`);
     return v;
   };
-  const integer = (key: string, fallback: number, min: number): number => {
-    const raw = config[key];
-    if (raw === undefined) return fallback;
-    const n = Number(raw);
-    if (!Number.isInteger(n) || n < min)
-      throw new Error(`Config ${key}=${raw} must be an integer of at least ${min}`);
-    return n;
-  };
-  const boolean = (key: string, fallback: boolean): boolean => {
-    const raw = config[key];
-    if (raw === undefined) return fallback;
-    if (raw !== "true" && raw !== "false")
-      throw new Error(`Config ${key}=${raw} must be true or false`);
-    return raw === "true";
-  };
+  const dedicated = required("PI_DEDICATED").toLowerCase();
+  if (dedicated !== "true" && dedicated !== "false")
+    throw new Error(`PI_DEDICATED="${dedicated}" is invalid: true or false`);
 
   const repo = check(
-    "Config ghcr.repo",
-    require("ghcr.repo").toLowerCase(),
+    "GHCR_REPO",
+    required("GHCR_REPO").toLowerCase(),
     /^ghcr\.io\/[a-z0-9-]+\/[a-z0-9._-]+$/,
     "ghcr.io/<owner>/<name>",
   );
   return {
     cloudflare: {
-      apiToken: fromEnv("CLOUDFLARE_API_TOKEN"),
+      apiToken: required("CLOUDFLARE_API_TOKEN"),
       accountId: check(
         "CLOUDFLARE_ACCOUNT_ID",
-        fromEnv("CLOUDFLARE_ACCOUNT_ID").toLowerCase(),
+        required("CLOUDFLARE_ACCOUNT_ID").toLowerCase(),
         HEX32,
         "32 hex characters",
       ),
       zoneId: check(
         "CLOUDFLARE_ZONE_ID",
-        fromEnv("CLOUDFLARE_ZONE_ID").toLowerCase(),
+        required("CLOUDFLARE_ZONE_ID").toLowerCase(),
         HEX32,
         "32 hex characters",
       ),
     },
-    pluginKeyGeneration: integer("pluginKeyGeneration", 1, 1),
+    pluginKeyGeneration: integer("PLUGIN_KEY_GENERATION", 1),
     hostname: check(
-      "Config hostname",
-      require("hostname").toLowerCase(),
+      "APP_HOSTNAME",
+      required("APP_HOSTNAME").toLowerCase(),
       HOSTNAME,
       "a DNS name like feeds.example.com",
     ),
     pi: {
-      host: check("PI_HOST", fromEnv("PI_HOST"), HOST, "a host name or IP address"),
-      user: config["pi.user"] ?? "pi",
-      sshKey: normalizeKey(fromEnv("PI_SSH_KEY")),
-      port: integer("pi.port", 22, 1),
+      host: check("PI_HOST", required("PI_HOST"), HOST, "a host name or IP address"),
+      user: check("PI_USER", required("PI_USER"), /^[a-z_][a-z0-9_-]*$/, "a Linux user name"),
+      sshKey: normalizeKey(required("PI_SSH_KEY")),
+      port: integer("PI_PORT", 1, 65_535),
       lanCidr: check(
-        "Config pi.lanCidr",
-        config["pi.lanCidr"] ?? "192.168.0.0/16",
+        "PI_LAN_CIDR",
+        required("PI_LAN_CIDR"),
         CIDR,
         "an IPv4 CIDR like 192.168.1.0/24",
       ),
-      dedicated: boolean("pi.dedicated", true),
+      dedicated: dedicated === "true",
     },
     ghcr: {
       repo,
-      username: config["ghcr.username"] ?? repo.split("/")[1],
-      pullToken: fromEnv("GHCR_PULL_TOKEN"),
-      pushToken: fromEnv("GHCR_PUSH_TOKEN"),
+      username: optional("GHCR_USERNAME") || repo.split("/")[1],
+      pullToken: required("GHCR_PULL_TOKEN"),
+      pushToken: required("GHCR_PUSH_TOKEN"),
     },
   };
 }
