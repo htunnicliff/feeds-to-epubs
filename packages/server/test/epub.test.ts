@@ -75,9 +75,8 @@ describe("EPUB builder", () => {
     expect(nav).toContain("On writing well &amp; other &lt;things&gt;");
     const images = [...files.keys()].filter((n) => n.includes("images/"));
     expect(images).toHaveLength(1); // the cid: photo and the logo are the same bytes
-    const chapter =
-      [...files.entries()].find(([, d]) => d.toString().includes("This week in"))?.[1].toString() ??
-      "";
+    const chapter = files.get("OEBPS/text/c0001.xhtml")?.toString() ?? "";
+    expect(chapter).toContain("This week in");
     expect(chapter).toMatch(/<img src="\.\.\/images\/[0-9a-f]{16}\.png"/);
     expect(chapter).not.toMatch(/list-manage\.com\/track|<script|javascript:/);
   });
@@ -97,6 +96,18 @@ describe("EPUB builder", () => {
     expect(slugify("Café Société!")).toBe("cafe-societe");
   });
 
+  test("the title page shows the date, and the contents page links every article", () => {
+    const title = files.get("OEBPS/title.xhtml")?.toString() ?? "";
+    expect(title).toContain(`<p class="edition-date">Saturday, the 5th of December, 2026</p>`);
+    expect(title).not.toContain(`"edition-date"> for`);
+    const contents = files.get("OEBPS/contents.xhtml")?.toString() ?? "";
+    expect(contents).toContain("In this issue");
+    for (const ch of ["c0001", "c0002", "c0003"])
+      expect(contents).toContain(`<a href="text/${ch}.xhtml">`);
+    const opf = files.get("OEBPS/content.opf")?.toString() ?? "";
+    expect(opf.indexOf(`idref="title"`)).toBeLessThan(opf.indexOf(`idref="contents"`));
+  });
+
   test("splits into numbered volumes under the size cap", () => {
     const parts = buildEdition(volumes.options);
     expect(parts.length).toBeGreaterThan(1);
@@ -104,6 +115,9 @@ describe("EPUB builder", () => {
       expect(p.bytes.byteLength).toBeLessThanOrEqual(12_000);
       expect(p).toMatchObject({ volume: i + 1, volumes: parts.length });
       expect(p.title).toContain(`(${i + 1} of ${parts.length})`);
+      expect(readZip(p.bytes).get("OEBPS/title.xhtml")?.toString()).toContain(
+        `Part ${i + 1} of ${parts.length}`,
+      );
     });
     const ids = parts.flatMap((p) =>
       [...readZip(p.bytes).values()]

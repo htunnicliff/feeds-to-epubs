@@ -208,6 +208,8 @@ function chapterXhtml(ch: PreparedChapter, lang: string, timeZone: string | unde
 
 interface VolumeInput {
   title: string;
+  /** "Part 1 of 3" when the edition is split into volumes. */
+  part?: string;
   sections: { title: string; chapters: PreparedChapter[] }[];
 }
 
@@ -242,11 +244,20 @@ function buildVolume(vol: VolumeInput, opts: BuildEditionOptions, modified: Date
     ...s,
   }));
 
-  // Title page
+  // Title page, then an "In this issue" page with every headline.
+  const subtitle = [
+    longDate(opts.date, opts.timeZone) +
+      (opts.withTime ? ` at ${formatStamp(opts.date, opts.timeZone).time}` : ""),
+    vol.part,
+  ]
+    .filter(Boolean)
+    .map((line) => `<p class="edition-date">${escapeXml(line!)}</p>`)
+    .join("\n");
+  const issueLine =
+    opts.issue === undefined ? "" : `\n<p class="edition-issue">No. ${opts.issue}</p>`;
   const titleBody = `<section epub:type="titlepage" class="titlepage">
 <h1>${escapeXml(opts.name)}</h1>
-<p class="edition-date">${escapeXml(vol.title.slice(opts.name.length).replace(/^ · /, ""))}</p>
-<ul class="edition-contents">${sectionPages.map((s) => `<li>${escapeXml(s.title)} (${s.chapters.length})</li>`).join("")}</ul>
+${subtitle}${issueLine}
 </section>`;
   files.push({
     name: "OEBPS/title.xhtml",
@@ -254,6 +265,24 @@ function buildVolume(vol: VolumeInput, opts: BuildEditionOptions, modified: Date
   });
   manifest.push(`<item id="title" href="title.xhtml" media-type="application/xhtml+xml"/>`);
   spine.push(`<itemref idref="title"/>`);
+
+  const contentsBody = `<section class="contents" id="contents">
+<h1>In this issue</h1>
+${sectionPages
+  .map(
+    (s) => `<h2 class="contents-section">${escapeXml(s.title)}</h2>
+<ol class="contents-list">${s.chapters
+      .map((c) => `<li><a href="${c.file}">${escapeXml(c.item.title)}</a></li>`)
+      .join("")}</ol>`,
+  )
+  .join("\n")}
+</section>`;
+  files.push({
+    name: "OEBPS/contents.xhtml",
+    data: xhtmlPage("In this issue", lang, contentsBody, "styles.css"),
+  });
+  manifest.push(`<item id="contents" href="contents.xhtml" media-type="application/xhtml+xml"/>`);
+  spine.push(`<itemref idref="contents"/>`);
 
   const images = new Map<string, { mime: string; data: Uint8Array }>();
   for (const s of sectionPages) {
@@ -483,7 +512,15 @@ export function buildEdition(input: BuildEditionOptions): Epub[] {
     return {
       filename: `${fileBase}-${i + 1}of${built.length}.epub`,
       title,
-      bytes: buildVolume({ title, sections: groupSections(v.chapters, sections) }, opts, modified),
+      bytes: buildVolume(
+        {
+          title,
+          part: `Part ${i + 1} of ${built.length}`,
+          sections: groupSections(v.chapters, sections),
+        },
+        opts,
+        modified,
+      ),
       volume: i + 1,
       volumes: built.length,
     };

@@ -18,8 +18,12 @@ th, td { border: 1px solid #000; padding: 0.2em 0.4em; vertical-align: top; }
 hr { border: 0; border-top: 1px solid #000; margin: 1.5em 0; }
 .titlepage { text-align: center; margin-top: 30%; }
 .titlepage h1 { font-size: 2em; text-align: center; }
-.edition-date { font-size: 1.1em; }
-.edition-contents { list-style: none; padding: 0; margin-top: 2em; }
+.edition-date { font-size: 1.1em; margin: 0 0 0.4em; }
+.edition-issue { font-size: 0.9em; font-variant: small-caps; letter-spacing: 0.05em; margin-top: 1.5em; }
+.contents h1 { margin-top: 0; }
+.contents-section { font-size: 1.1em; margin: 1.2em 0 0.4em; }
+.contents-list { margin: 0; padding-left: 1.4em; }
+.contents-list li { margin: 0 0 0.5em; }
 .section-title { text-align: center; margin-top: 40%; page-break-before: always; break-before: page; }
 .section-title h1 { text-align: center; }
 .item { page-break-before: always; break-before: page; }
