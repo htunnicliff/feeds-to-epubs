@@ -35,6 +35,12 @@ ENV NODE_ENV=production \
     WEB_DIR=/app/web \
     PORT=3000 \
     HOST=0.0.0.0
+# ImageMagick for the "Optimize images for e-ink" transform (#44), with a
+# deny-by-default policy: JPEG/PNG/GIF/WebP only, no delegates, small limits.
+RUN apt-get update \
+ && apt-get install --yes --no-install-recommends imagemagick-6.q16 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --chown=root:root --chmod=0444 docker/imagemagick-policy.xml /etc/ImageMagick-6/policy.xml
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --home-dir /nonexistent --shell /usr/sbin/nologin app \
  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg \
@@ -47,6 +53,7 @@ EXPOSE 3000
 VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-# Node permission model: read the app, data and mounted secrets; write only /data.
-# Node 26 needs one flag per path, and --allow-net for the HTTP server and outbound fetches.
-CMD ["node", "--disable-warning=ExperimentalWarning", "--permission", "--allow-net", "--allow-fs-read=/app", "--allow-fs-read=/data", "--allow-fs-read=/run/secrets", "--allow-fs-write=/data", "src/main.ts"]
+COPY --chown=root:root --chmod=0555 docker/start.sh /usr/local/bin/start
+# Node permission model; see docker/start.sh. IMAGE_PROCESSING=true (set in
+# compose.yaml) adds --allow-child-process for ImageMagick.
+CMD ["/usr/local/bin/start"]

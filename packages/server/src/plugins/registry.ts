@@ -2,6 +2,7 @@ import { schemaFields } from "../web/forms.ts";
 import { downloadDelivery } from "./delivery/download.ts";
 import { kindleJmap } from "./delivery/kindle-jmap.ts";
 import { jmapMailbox } from "./sources/jmap-mailbox.ts";
+import { einkTransform } from "./transforms/eink.ts";
 import { imagesTransform } from "./transforms/images.ts";
 import { readabilityTransform } from "./transforms/readability.ts";
 import type { AnyPlugin, DeliveryPlugin, SourcePlugin, TransformPlugin } from "./types.ts";
@@ -16,6 +17,8 @@ export const plugins: readonly AnyPlugin[] = [
   // Before images, so the full article's pictures are embedded too.
   readabilityTransform,
   imagesTransform,
+  // After images, so downloaded pictures are converted too.
+  einkTransform,
   downloadDelivery,
   kindleJmap,
 ];

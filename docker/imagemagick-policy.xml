@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ImageMagick policy for the "Optimize images for e-ink" transform (#44).
+  Installed over /etc/ImageMagick-6/policy.xml in the image. Deny by default:
+  only the four image formats the transform reads and JPEG out, no delegates
+  (external programs), no indirect reads (@file), small resource limits so a
+  hostile image fails fast instead of exhausting the 512 MB container.
+-->
+<policymap>
+  <policy domain="resource" name="memory" value="128MiB"/>
+  <policy domain="resource" name="map" value="256MiB"/>
+  <policy domain="resource" name="disk" value="64MiB"/>
+  <policy domain="resource" name="area" value="40MP"/>
+  <policy domain="resource" name="width" value="12KP"/>
+  <policy domain="resource" name="height" value="12KP"/>
+  <policy domain="resource" name="list-length" value="2"/>
+  <policy domain="resource" name="time" value="20"/>
+  <policy domain="resource" name="thread" value="1"/>
+  <policy domain="resource" name="temporary-path" value="/tmp"/>
+  <policy domain="cache" name="shared-secret" value="" stealth="true"/>
+  <policy domain="delegate" rights="none" pattern="*"/>
+  <policy domain="path" rights="none" pattern="@*"/>
+  <policy domain="filter" rights="none" pattern="*"/>
+  <policy domain="module" rights="none" pattern="*"/>
+  <policy domain="module" rights="read | write" pattern="{JPEG,PNG,GIF,WEBP}"/>
+  <policy domain="coder" rights="none" pattern="*"/>
+  <policy domain="coder" rights="read" pattern="{PNG,GIF,WEBP}"/>
+  <policy domain="coder" rights="read | write" pattern="{JPEG,JPG}"/>
+</policymap>

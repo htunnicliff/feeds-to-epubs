@@ -16,6 +16,8 @@ services:
     environment:
       PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
       TRUST_CF_CONNECTING_IP: "true"
+      # Lets the "Optimize images for e-ink" transform run ImageMagick.
+      IMAGE_PROCESSING: "true"
     volumes:
       - ./data:/data
     secrets:

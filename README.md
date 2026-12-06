@@ -45,7 +45,7 @@ Renovate (`renovate.json`) waits 3 days after a release, groups minor and patch 
 The `Dockerfile` is multi-stage on `node:26-bookworm-slim` (pinned by digest):
 
 - **build:** installs with Vite+ (`vp install --frozen-lockfile`), builds `packages/web`, then `pnpm deploy --prod` copies the server with production dependencies only.
-- **runtime:** the server sources, its production `node_modules` and the built web assets. No Vite+, pnpm, npm or dev dependencies. Runs as uid 10001 under the Node permission model: it may read `/app`, `/data` and `/run/secrets`, write only `/data`, and use the network (`--allow-net`, which Node 26 requires for listening and outbound fetches).
+- **runtime:** the server sources, its production `node_modules` and the built web assets. No Vite+, pnpm, npm or dev dependencies. Runs as uid 10001 under the Node permission model: it may read `/app`, `/data` and `/run/secrets`, write only `/data`, and use the network (`--allow-net`, which Node 26 requires for listening and outbound fetches). `docker/start.sh` sets these flags. With `IMAGE_PROCESSING=true` (on in `compose.yaml`) it also adds `--allow-child-process`, so the "Optimize images for e-ink" transform can run ImageMagick, which is installed with a deny-by-default policy (`docker/imagemagick-policy.xml`: JPEG, PNG, GIF and WebP only, no delegates, small memory and size limits).
 
 `compose.yaml` runs the app and `cloudflared` with no published ports, a read-only root filesystem, `cap_drop: [ALL]`, `no-new-privileges`, a tmpfs `/tmp`, a `./data` volume and file-based secrets. `IMAGE` and `PUBLIC_URL` come from `.env`; the tunnel token comes from a root-only `cloudflared.env`. Pulumi writes all of these on the Pi (see `infra/`).
 
