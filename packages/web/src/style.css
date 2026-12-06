@@ -275,8 +275,14 @@ label.check {
   font-weight: 400;
   display: flex;
   gap: 0.5rem;
-  align-items: center;
+  align-items: baseline;
   margin-top: 0.25rem;
+}
+
+/* A long label wraps beside its checkbox instead of squeezing it. */
+fieldset.choice label > input,
+label.check > input {
+  flex-shrink: 0;
 }
 
 [data-when] {

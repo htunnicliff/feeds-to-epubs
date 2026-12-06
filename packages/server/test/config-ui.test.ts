@@ -2,7 +2,7 @@ import * as z from "zod";
 import { describe, expect, test } from "vite-plus/test";
 import { createRegistry } from "../src/plugins/registry.ts";
 import type { AnyPlugin } from "../src/plugins/types.ts";
-import { readFields, schemaFields } from "../src/web/forms.ts";
+import { humanize, readFields, schemaFields } from "../src/web/forms.ts";
 import { fakeDelivery, fakeFeed } from "./fixtures/plugins.ts";
 import { get, makeTestApp, post, signInAs } from "./helpers.ts";
 
@@ -15,7 +15,7 @@ describe("schema-generated fields", () => {
       {
         name: "url",
         kind: "string",
-        label: "Url",
+        label: "URL",
         description: "Feed URL",
         required: true,
         default: undefined,
@@ -387,5 +387,15 @@ describe("edition pages", () => {
     expect(body).toContain(`<span class="badge">saved</span>`);
     expect(body).toMatch(/<option value="daily" selected>/);
     expect(body).toContain(fakeDelivery.name);
+  });
+});
+
+describe("labels", () => {
+  test("field names become labels with acronyms in capitals", () => {
+    expect(humanize("sessionUrl")).toBe("Session URL");
+    expect(humanize("apiToken")).toBe("API token");
+    expect(humanize("max_per_pull")).toBe("Max per pull");
+    expect(humanize("JMAPSessionURL")).toBe("JMAP session URL");
+    expect(humanize("moveTo")).toBe("Move to");
   });
 });

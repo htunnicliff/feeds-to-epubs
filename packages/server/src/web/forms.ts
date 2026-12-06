@@ -36,12 +36,21 @@ interface JsonSchemaProp {
   maxLength?: number;
 }
 
-function humanize(name: string): string {
+/** Words kept in capitals when a field name becomes a label. */
+const ACRONYMS = new Set(["api", "url", "id", "jmap", "imap", "smtp", "rss", "html", "epub", "ip"]);
+
+/** `sessionUrl` → "Session URL", `apiToken` → "API token", `max_per_pull` → "Max per pull". */
+export function humanize(name: string): string {
   const words = name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
     .replace(/[_-]+/g, " ")
-    .toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => (ACRONYMS.has(w) ? w.toUpperCase() : w));
+  const label = words.join(" ");
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 /** Describe a plugin config schema as form fields. Throws on unsupported shapes. */

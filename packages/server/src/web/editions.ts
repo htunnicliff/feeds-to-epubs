@@ -220,7 +220,9 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
                           value="${t.id}"
                           ${input.transforms.includes(t.id) ? html`checked` : null}
                         />
-                        ${t.name}${t.description ? html` <span class="muted">· ${t.description}</span>` : null}</label
+                        <span
+                          >${t.name}${t.description ? html` <span class="muted">· ${t.description}</span>` : null}</span
+                        ></label
                       >`,
                   )}
                   ${err("meta.transforms")}
