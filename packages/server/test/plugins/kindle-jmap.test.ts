@@ -106,8 +106,8 @@ describe("kindle-jmap", () => {
 
 describe("kindleFilename", () => {
   it("names the attachment after the edition title", () => {
-    expect(kindleFilename("Morning reading · 2026-12-05 21:27")).toBe(
-      "Morning reading · 2026-12-05 21.27.epub",
+    expect(kindleFilename("Morning reading for Saturday, the 5th of December, 2026")).toBe(
+      "Morning reading for Saturday, the 5th of December, 2026.epub",
     );
     expect(kindleFilename('A/B: "c" (1 of 2)')).toBe("A-B. -c- (1 of 2).epub");
     expect(kindleFilename("  ")).toBe("Edition.epub");

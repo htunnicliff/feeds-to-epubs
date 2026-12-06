@@ -65,10 +65,30 @@ export function slugify(s: string): string {
   );
 }
 
-/** The edition title: name plus date and time, so same-day editions never collide. */
+const ORDINAL_SUFFIX: Record<string, string> = { one: "st", two: "nd", few: "rd", other: "th" };
+const ordinals = new Intl.PluralRules("en", { type: "ordinal" });
+
+/** A long date in the edition's time zone: "Saturday, the 5th of December, 2026". */
+export function longDate(date: Date, timeZone = "UTC"): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    })
+      .formatToParts(date)
+      .map((p) => [p.type, p.value]),
+  );
+  const day = Number(parts.day);
+  const ordinal = `${day}${ORDINAL_SUFFIX[ordinals.select(day)] ?? "th"}`;
+  return `${parts.weekday}, the ${ordinal} of ${parts.month}, ${parts.year}`;
+}
+
+/** The edition title: "Morning reading for Saturday, the 5th of December, 2026". */
 export function editionTitle(name: string, date: Date, timeZone?: string): string {
-  const stamp = formatStamp(date, timeZone);
-  return `${name} · ${stamp.date} ${stamp.time}`;
+  return `${name} for ${longDate(date, timeZone)}`;
 }
 
 interface PreparedChapter {

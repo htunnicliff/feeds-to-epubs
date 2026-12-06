@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vite-plus/test";
-import { buildEdition, editionTitle, EpubTooLargeError, slugify } from "../src/core/epub/build.ts";
+import {
+  buildEdition,
+  editionTitle,
+  EpubTooLargeError,
+  longDate,
+  slugify,
+} from "../src/core/epub/build.ts";
 import { createZip, readZip } from "../src/core/epub/zip.ts";
 import { fixtureEditions } from "./fixtures/editions.ts";
 import { assertWellFormedXml } from "./support/xml.ts";
@@ -42,7 +48,9 @@ describe("EPUB builder", () => {
     expect(files.get("META-INF/container.xml")?.toString()).toContain("full-path=");
     const opf = [...files.entries()].find(([n]) => n.endsWith(".opf"))?.[1].toString() ?? "";
     expect(opf).toContain(`version="3.0"`);
-    expect(opf).toMatch(/<dc:title[^>]*>Morning newsletters · 2026-12-05 01:00<\/dc:title>/);
+    expect(opf).toMatch(
+      /<dc:title[^>]*>Morning newsletters for Saturday, the 5th of December, 2026<\/dc:title>/,
+    );
     expect(opf).toMatch(
       /<meta property="dcterms:modified">\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ<\/meta>/,
     );
@@ -74,12 +82,27 @@ describe("EPUB builder", () => {
     expect(chapter).not.toMatch(/list-manage\.com\/track|<script|javascript:/);
   });
 
-  test("the title and filename carry the date and time", () => {
-    expect(epub.title).toBe("Morning newsletters · 2026-12-05 01:00");
+  test("the title carries the long date and the filename the date and time", () => {
+    expect(epub.title).toBe("Morning newsletters for Saturday, the 5th of December, 2026");
     expect(epub.filename).toBe("morning-newsletters-2026-12-05-0100.epub");
-    expect(editionTitle("X", new Date("2026-01-01T00:00:00Z"), "Asia/Tokyo")).toBe(
-      "X · 2026-01-01 09:00",
+    // The date is the edition's local date.
+    expect(editionTitle("X", new Date("2025-12-31T20:00:00Z"), "Asia/Tokyo")).toBe(
+      "X for Thursday, the 1st of January, 2026",
     );
+    const ordinal = (d: number) => longDate(new Date(Date.UTC(2026, 0, d, 12)));
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 31].map((d) => ordinal(d).split(" ")[2])).toEqual([
+      "1st",
+      "2nd",
+      "3rd",
+      "4th",
+      "11th",
+      "12th",
+      "13th",
+      "21st",
+      "22nd",
+      "23rd",
+      "31st",
+    ]);
     expect(slugify("Café Société!")).toBe("cafe-societe");
   });
 

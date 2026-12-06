@@ -146,7 +146,7 @@ export function createKindleJmapDelivery(deps: { resolver?: Resolver } = {}) {
 /**
  * Send to Kindle ignores the EPUB's own title and names the book after the
  * attachment, so the attachment carries the readable title:
- * "Morning reading · 2026-12-05 21:27" → "Morning reading · 2026-12-05 21.27.epub".
+ * "Morning reading for Saturday, the 5th of December, 2026" → the same plus ".epub".
  */
 export function kindleFilename(title: string): string {
   const safe = title
