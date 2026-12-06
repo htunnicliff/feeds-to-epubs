@@ -155,6 +155,12 @@ vp run deploy
 
 Pulumi creates a new key and deploys a keyring with the new key first and the previous generation's key after it. On boot the app re-encrypts every stored secret under the new key and logs `plugin secrets re-encrypted`. The next bump drops the oldest key. To re-run the re-encryption by hand: `docker compose exec app node src/cli.ts rotate-key`. Don't use `--replace` on a plugin key: that discards the old key, and every saved token would have to be entered again.
 
+## Rate limit (#46)
+
+`ratelimit.ts` defines one Cloudflare rate limiting rule, deployed as the zone's `http_ratelimit` ruleset: more than 20 requests in 10 seconds from one IP to a path containing `/api/auth/` or `/invite/` is blocked for 10 seconds. A passkey sign-in or invite takes about four requests, so normal use never comes close. The app's own Better Auth limits still apply behind it.
+
+It fits the Free plan (one rule, path field only, `contains`), which means it applies to those paths on every hostname in the zone. A zone has a single rate limiting ruleset, so Pulumi owns all of the zone's rate limiting rules: if the zone already has one made in the dashboard, delete it (or add it to `ratelimit.ts`) before deploying. The API token needs Zone WAF Edit (step 2 above).
+
 ## Image
 
 `image.ts` builds the repo's `Dockerfile` for `linux/arm64` with `@pulumi/docker-build` and pushes it to private GHCR, with a registry build cache (`:buildcache`). It exports the image **digest**, and the Pi deploys `ghcr.io/<owner>/<name>@sha256:...`, never a mutable tag. The build needs Docker with buildx; on an amd64 machine it also needs QEMU binfmt for arm64 (Docker Desktop includes it; on Linux, `docker run --privileged --rm tonistiigi/binfmt --install arm64`).

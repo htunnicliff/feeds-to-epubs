@@ -1,6 +1,7 @@
 import * as cloudflare from "@pulumi/cloudflare";
 import * as pulumi from "@pulumi/pulumi";
 import type { StackConfig } from "./config.ts";
+import { rateLimitRule } from "./ratelimit.ts";
 
 export interface Tunnel {
   provider: cloudflare.Provider;
@@ -11,7 +12,8 @@ export interface Tunnel {
 
 /**
  * A remotely managed tunnel (config lives in Cloudflare, not on the Pi), its
- * ingress rules and the proxied CNAME. Cloudflare Access is not used (#3).
+ * ingress rules, the proxied CNAME and a rate limit on the sign-in and invite
+ * endpoints (#46). Cloudflare Access is not used (#3).
  */
 export function createTunnel(config: StackConfig, tunnelSecret: pulumi.Output<string>): Tunnel {
   const provider = new cloudflare.Provider("cloudflare", { apiToken: config.cloudflare.apiToken });
@@ -55,6 +57,21 @@ export function createTunnel(config: StackConfig, tunnelSecret: pulumi.Output<st
       proxied: true,
       ttl: 1, // automatic (required for proxied records)
       comment: "feeds-to-epubs tunnel (managed by Pulumi)",
+    },
+    opts,
+  );
+
+  // The zone's entry point ruleset for rate limiting: a zone has only one per
+  // phase, so this owns every rate limiting rule in the zone.
+  new cloudflare.Ruleset(
+    "rate-limit",
+    {
+      zoneId: config.cloudflare.zoneId,
+      kind: "zone",
+      phase: "http_ratelimit",
+      name: "feeds-to-epubs rate limits",
+      description: "Managed by Pulumi (infra/ratelimit.ts)",
+      rules: [rateLimitRule],
     },
     opts,
   );
