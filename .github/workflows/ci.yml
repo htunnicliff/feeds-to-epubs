@@ -117,6 +117,9 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+      # GitHub's OIDC token, exchanged with Tailscale (workload identity
+      # federation) so no Tailscale secret is stored anywhere.
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,9 +139,9 @@ jobs:
       # the registry build cache image.ts uses.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # Tailscale credentials first, as masked step outputs passed only to
-      # the next step. The CI vault items live beside the deploy item.
-      - name: Load Tailscale credentials from 1Password
+      # The Tailscale federated credential's client id and audience (not
+      # secret), as step outputs passed only to the next step.
+      - name: Load Tailscale settings from 1Password
         id: ts
         uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
         with:
@@ -146,7 +149,7 @@ jobs:
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           TS_OAUTH_CLIENT_ID: op://Dev/feeds-to-epubs-deploy/ci/tailscale-client-id
-          TS_OAUTH_SECRET: op://Dev/feeds-to-epubs-deploy/ci/tailscale-client-secret
+          TS_AUDIENCE: op://Dev/feeds-to-epubs-deploy/ci/tailscale-audience
           PI_HOST: op://Dev/feeds-to-epubs-deploy/config/pi-host
 
       # Joins the tailnet as an ephemeral tag:ci node (removed when the job
@@ -155,7 +158,7 @@ jobs:
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ steps.ts.outputs.TS_OAUTH_CLIENT_ID }}
-          oauth-secret: ${{ steps.ts.outputs.TS_OAUTH_SECRET }}
+          audience: ${{ steps.ts.outputs.TS_AUDIENCE }}
           tags: tag:ci
           ping: ${{ steps.ts.outputs.PI_HOST }}
 
@@ -183,8 +186,7 @@ jobs:
           GHCR_PUSH_TOKEN: op://Dev/feeds-to-epubs-deploy/github/ghcr-push-token
           PULUMI_BACKEND_URL: op://Dev/feeds-to-epubs-deploy/pulumi/backend-url
           PULUMI_CONFIG_PASSPHRASE: op://Dev/feeds-to-epubs-deploy/pulumi/passphrase
-          # A key authorized only on the Pi, not your personal key.
-          PI_SSH_KEY: op://Dev/feeds-to-epubs-pi-deploy-key/private key?ssh-format=openssh
+          PI_SSH_KEY: op://Dev/Pi/private key?ssh-format=openssh
 
       - name: pulumi up
         working-directory: infra

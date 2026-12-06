@@ -162,8 +162,7 @@ describe("1Password references", () => {
     }
   });
 
-  it("CI reads the same items as local deploys, apart from the SSH key", () => {
-    for (const [name, ref] of Object.entries(local))
-      if (name !== "PI_SSH_KEY") expect(ci[name], name).toBe(ref);
+  it("CI reads the same items as local deploys", () => {
+    for (const [name, ref] of Object.entries(local)) expect(ci[name], name).toBe(ref);
   });
 });

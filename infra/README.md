@@ -34,7 +34,7 @@ Every deploy setting, secret or not, lives in one 1Password item: **`feeds-to-ep
 | `pulumi/backend-url`                                  | `PULUMI_BACKEND_URL`                         | The full `s3://…` state URL (below)                                             |
 | `pulumi/passphrase`                                   | `PULUMI_CONFIG_PASSPHRASE`                   | Encrypts secrets in state                                                       |
 
-`PI_SSH_KEY` locally reads `op://Personal/Universal SSH Key/private key?ssh-format=openssh`; CI uses a Pi-only key instead (below). The `?ssh-format=openssh` asks 1Password for the OpenSSH encoding instead of PKCS#8; `@pulumi/command`'s SSH client reads either, and the program restores the trailing newline 1Password drops.
+`PI_SSH_KEY` reads `op://Dev/Pi/private key?ssh-format=openssh`, an SSH Key item authorized only on the Pi, for local and CI deploys alike, so a leaked deploy credential opens nothing else. The `?ssh-format=openssh` asks 1Password for the OpenSSH encoding instead of PKCS#8; `@pulumi/command`'s SSH client reads either, and the program restores the trailing newline 1Password drops.
 
 Optional, with defaults: `PI_PORT` (22), `GHCR_USERNAME` (the owner in `GHCR_REPO`) and `PLUGIN_KEY_GENERATION` (1). To set one, add a field and a line in `op.env` (and in the CI job).
 
@@ -95,21 +95,21 @@ Stacks set up before #49 kept everything in a gitignored `Pulumi.prod.yaml`. The
 
 The `deploy` job in `.github/workflows/ci.yml` runs `pulumi up --yes` on every push to `main` once `ci` and `image` pass. There's no approval step: deploy.ts checks `https://<hostname>/healthz` through the tunnel after the containers come up, so a broken deploy fails the job. Pushes queue behind a deploy in progress (`concurrency: deploy-prod`) instead of cancelling it.
 
-The job runs on `ubuntu-24.04-arm`, so the arm64 image builds natively, with the same registry build cache as local deploys. With a 1Password service account it reads the Tailscale credentials, joins the tailnet as an ephemeral `tag:ci` node to reach the Pi, then loads the same `feeds-to-epubs-deploy` settings as `op.env` just before `pulumi up`, so earlier steps never see them.
+The job runs on `ubuntu-24.04-arm`, so the arm64 image builds natively, with the same registry build cache as local deploys. It joins the tailnet as an ephemeral `tag:ci` node with Tailscale workload identity federation (GitHub's OIDC token, so no Tailscale secret exists anywhere), then a 1Password service account loads the same `feeds-to-epubs-deploy` settings as `op.env` just before `pulumi up`, so earlier steps never see them.
 
 ### One-time setup
 
-1. **Deploy key.** Make an SSH key just for CI (`ssh-keygen -t ed25519 -C feeds-to-epubs-ci`), add the public half to `~/.ssh/authorized_keys` of the Pi user, and save it in the `Dev` vault as an SSH Key item named `feeds-to-epubs-pi-deploy-key`. A leaked CI credential then opens only the Pi.
-2. **Tailscale.** In the tailnet policy, add `tag:ci` to `tagOwners` and a grant that lets `tag:ci` reach only the Pi on port 22, for example:
+1. **Deploy key.** The `Pi` SSH Key item in `Dev`, authorized for the Pi user and nothing else.
+2. **Tailscale.** In _Access controls_, let `tag:ci` exist and reach only the Pi on port 22, for example:
 
    ```json
    "tagOwners": { "tag:ci": ["autogroup:admin"] },
-   "grants": [{ "src": ["tag:ci"], "dst": ["<the Pi's tailnet name or tag>"], "ip": ["tcp:22"] }]
+   "grants": [{ "src": ["tag:ci"], "dst": ["<the Pi's 100.x IP or tag>"], "ip": ["tcp:22"] }]
    ```
 
-   Then create an OAuth client with the `auth_keys` write scope for `tag:ci`, and save its id and secret in the deploy item as `ci/tailscale-client-id` and `ci/tailscale-client-secret`.
+   Then in _Settings → Trust credentials_, select **Credential → OpenID Connect**: issuer GitHub, subject `repo:htunnicliff/feeds-to-epubs:environment:production`, scope `auth_keys` (write) and tag `tag:ci`. Generate it and save the **Client ID** and **Audience** (neither is secret) in the deploy item as `ci/tailscale-client-id` and `ci/tailscale-audience`.
 
-3. **1Password.** Create a service account with read access to the `Dev` vault only. It can read everything in that vault, so if `Dev` holds unrelated items, move the two feeds-to-epubs items to a vault of their own and update the paths in `op.env` and `ci.yml`.
+3. **1Password.** Create a service account with read access to the `Dev` vault only. It can read everything in that vault, so if `Dev` holds unrelated items, move the `feeds-to-epubs-deploy` and `Pi` items to a vault of their own and update the paths in `op.env` and `ci.yml`.
 4. **GitHub.** In _Settings → Environments → production_ (created by the first run, or create it now), add the service-account token as the environment secret `OP_SERVICE_ACCOUNT_TOKEN`, and limit deployment branches to `main`. Then turn CD on with the repository variable `CD_ENABLED` = `true` (_Settings → Secrets and variables → Actions → Variables_). Set it to anything else to pause deploys.
 5. **Branch protection** on `main` (#11): a push now ships to production.
 
