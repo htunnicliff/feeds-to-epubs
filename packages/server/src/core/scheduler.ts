@@ -1,4 +1,5 @@
 import type { Logger } from "../log.ts";
+import type { Backups } from "./backups.ts";
 import type { Pipeline } from "./pipeline.ts";
 import type { Edition, Repo } from "./repo.ts";
 import { nextOccurrence } from "./schedule.ts";
@@ -17,6 +18,8 @@ export interface SchedulerDeps {
   pollConcurrency?: number;
   /** Push channels to keep in step with sources on every tick (#42). */
   watchers?: Watchers;
+  /** Nightly database backups (#45). */
+  backups?: Backups;
 }
 
 export interface TickResult {
@@ -26,11 +29,13 @@ export interface TickResult {
   threshold: string[];
   /** Source ids pulled because their interval passed. */
   polled: string[];
+  /** File name of the backup taken this tick, if one was due. */
+  backup?: string;
 }
 
 /**
  * Drives everything that happens without a click: scheduled editions,
- * item-threshold editions and source polling. State lives in the database
+ * item-threshold editions, source polling and the nightly backup. State lives in the database
  * (`edition.next_run_at`, `source_instance.next_poll_at`), so a restart
  * picks up where it left off. A slot missed during downtime is due at the
  * next tick, and the following slot is computed from "now", so an edition
@@ -115,7 +120,20 @@ export class Scheduler {
 
     const polled = await this.#pollDueSources(now);
     const threshold = this.#checkThresholds(now);
-    return { scheduled, threshold, polled };
+    const backup = await this.#backupIfDue(now);
+    return { scheduled, threshold, polled, ...(backup ? { backup } : {}) };
+  }
+
+  async #backupIfDue(now: number): Promise<string | undefined> {
+    const { backups, log } = this.#deps;
+    if (!backups || this.#halted || !backups.isDue(now)) return undefined;
+    try {
+      return (await backups.run(now)).name;
+    } catch (err) {
+      // Retried next tick; the log makes a persistent failure visible.
+      log.error("database backup failed", { err });
+      return undefined;
+    }
   }
 
   async #pollDueSources(now: number): Promise<string[]> {

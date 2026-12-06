@@ -100,6 +100,34 @@ docker compose exec app node src/cli.ts revoke-sessions ada@example.com
 
 Each invite command prints the URL to send. A recovery invite adds a passkey to the existing account; it does not create a new one. With `compose.dev.yaml`, add `-f compose.yaml -f compose.dev.yaml` after `docker compose`.
 
+## Backups and restore
+
+The server backs up its database once a day, shortly after 09:00 UTC (or at the first chance after a restart, if that slot was missed). Backups are consistent online copies made with SQLite's backup API, written to `data/backups/app-<UTC time>.db` (on the Pi, `/opt/feeds-to-epubs/data/backups/`). The newest 14 are kept; set `BACKUP_KEEP` to change that. A failed backup is logged as `"database backup failed"` and retried on the next scheduler tick.
+
+The database holds accounts, passkeys, editions, sources, run history and plugin secrets. Built EPUBs live in `data/editions/` and are not part of the backup; they can be rebuilt or are already delivered.
+
+Backups sit on the same disk as the database, so they protect against bad data, not a dead SD card. To keep a copy elsewhere, pull the newest one over Tailscale now and then:
+
+```sh
+ssh admin@<pi> 'sudo sh -c "cat \$(ls -1 /opt/feeds-to-epubs/data/backups/app-*.db | tail -n 1)"' > feeds-to-epubs-backup.db
+```
+
+To restore, on the Pi:
+
+```sh
+cd /opt/feeds-to-epubs
+sudo ls data/backups/                                   # pick a backup
+sudo docker compose stop app                            # closing the database folds the WAL back in
+sudo mkdir -p data/before-restore
+sudo mv data/app.db* data/before-restore/               # keep the current state, just in case
+sudo install -o 10001 -g 10001 -m 0600 data/backups/app-20261206T090000Z.db data/app.db
+sudo docker compose start app
+```
+
+Check `sudo docker compose logs app` for `"listening"`, then sign in. Once you're happy, `sudo rm -r data/before-restore`. A backup from an older app version is migrated forward on start.
+
+Plugin secrets (mail tokens and the like) are encrypted with `PLUGIN_MASTER_KEY`, and sessions are signed with `BETTER_AUTH_SECRET`. Both live in Pulumi state, not the backup, so a backup restored on a new host only works when that host is deployed from the same Pulumi stack. Without the key, the app still starts but each edition's secrets must be entered again.
+
 ## Sending to a Kindle
 
 The `kindle-jmap` delivery emails each EPUB from your own mail account (Fastmail, or any JMAP server). Amazon drops mail from senders it doesn't know, so set it up once:

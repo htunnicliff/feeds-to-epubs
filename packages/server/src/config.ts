@@ -21,6 +21,8 @@ export interface AppConfig {
   trustCfConnectingIp: boolean;
   /** Maximum accepted request body, in bytes. */
   maxBodyBytes: number;
+  /** Nightly database backups to keep (`BACKUP_KEEP`, default 14). */
+  backupKeep: number;
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -68,5 +70,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     webDev: env.WEB_DEV === "true",
     trustCfConnectingIp: (env.TRUST_CF_CONNECTING_IP ?? "true") === "true",
     maxBodyBytes: Number(env.MAX_BODY_BYTES ?? 1024 * 1024),
+    backupKeep: Number(env.BACKUP_KEEP ?? 14),
   };
 }

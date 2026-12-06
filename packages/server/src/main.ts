@@ -4,6 +4,7 @@ import { createApp } from "./app.ts";
 import { createAuth, migrateAuth } from "./auth/auth.ts";
 import { ensureFirstAdminInvite } from "./auth/ops.ts";
 import { loadConfig } from "./config.ts";
+import { Backups } from "./core/backups.ts";
 import { Repo } from "./core/repo.ts";
 import { Scheduler } from "./core/scheduler.ts";
 import { openDb } from "./db/db.ts";
@@ -61,6 +62,11 @@ const scheduler = new Scheduler({
   pipeline: app.pipeline,
   log: log.child({ component: "scheduler" }),
   watchers: app.watchers,
+  backups: new Backups(db, {
+    dir: path.join(config.dataDir, "backups"),
+    keep: config.backupKeep,
+    log: log.child({ component: "backups" }),
+  }),
 });
 // New items from a push channel can satisfy a threshold right away.
 app.watchers.onItems = () => scheduler.checkThresholdsNow();
