@@ -70,7 +70,6 @@ const DROP_WITH_CONTENT = new Set([
   "portal",
   "slot",
   "param",
-  "picture",
 ]);
 
 const COMMON: readonly string[] = ["title", "lang", "dir"];
@@ -197,6 +196,97 @@ function toSNodes(nodes: P5Node[]): SNode[] {
       const children = el.tagName === "template" ? [] : toSNodes(el.childNodes);
       out.push({ type: "el", tag: el.tagName.toLowerCase(), attrs: attrsOf(el), children });
     }
+  }
+  return out;
+}
+
+/** Widest image worth fetching from a srcset for an e-reader page. */
+const SRCSET_MAX_WIDTH = 1600;
+
+/**
+ * Pick a candidate from a srcset: the widest at most SRCSET_MAX_WIDTH
+ * (or the narrowest when all are wider), or the highest density up to 2x.
+ */
+export function pickFromSrcset(srcset: string): string | null {
+  const candidates = srcset
+    .split(/,\s+(?=\S)/)
+    .map((part) => {
+      const [url = "", descriptor = ""] = part.trim().split(/\s+/);
+      const m = /^(\d+(?:\.\d+)?)([wx])$/i.exec(descriptor);
+      return {
+        url: url.replace(/,$/, ""),
+        w: m?.[2].toLowerCase() === "w" ? Number(m[1]) : null,
+        x: m?.[2].toLowerCase() === "x" ? Number(m[1]) : m ? null : 1,
+      };
+    })
+    .filter((c) => c.url && !c.url.startsWith("data:"));
+  if (candidates.length === 0) return null;
+  const byWidth = candidates.filter((c) => c.w !== null).sort((a, b) => a.w! - b.w!);
+  if (byWidth.length > 0)
+    return (byWidth.filter((c) => c.w! <= SRCSET_MAX_WIDTH).at(-1) ?? byWidth[0]).url;
+  const byDensity = candidates.filter((c) => c.x !== null).sort((a, b) => a.x! - b.x!);
+  return (byDensity.filter((c) => c.x! <= 2).at(-1) ?? byDensity[0] ?? candidates[0]).url;
+}
+
+const LAZY_SRC = ["data-src", "data-original", "data-lazy-src", "data-url"];
+
+/**
+ * The image URL an img element really shows: its src, unless that is
+ * missing or a data: placeholder, in which case a lazy-loading attribute
+ * (data-src and friends) or the best srcset candidate.
+ */
+function realImageSrc(attrs: Record<string, string>): string | null {
+  const src = attrs.src?.trim();
+  if (src && !src.toLowerCase().startsWith("data:")) return src;
+  for (const name of LAZY_SRC) {
+    const v = attrs[name]?.trim();
+    if (v && !v.toLowerCase().startsWith("data:")) return v;
+  }
+  const set = attrs.srcset ?? attrs["data-srcset"];
+  return set ? pickFromSrcset(set) : null;
+}
+
+/** Source types readers handle, best first; others (WebP, AVIF) are a last resort. */
+const PREFERRED_SOURCE_TYPES = ["image/jpeg", "image/png", "image/gif", ""];
+
+/**
+ * Give every img its real src (see realImageSrc), and unwrap picture
+ * elements to their img, filling a missing src from the picture's
+ * source elements (JPEG/PNG/GIF first).
+ */
+function normalizeImages(nodes: SNode[]): SNode[] {
+  const out: SNode[] = [];
+  for (const n of nodes) {
+    if (n.type === "text") {
+      out.push(n);
+      continue;
+    }
+    if (n.tag === "img") {
+      const src = realImageSrc(n.attrs);
+      out.push({ ...n, attrs: { ...n.attrs, src: src ?? "" } });
+      continue;
+    }
+    if (n.tag === "picture") {
+      const sources = n.children.filter(
+        (c): c is SNode & { type: "el" } => c.type === "el" && c.tag === "source",
+      );
+      const ranked = sources
+        .map((c) => ({
+          set: c.attrs.srcset ?? c.attrs["data-srcset"] ?? "",
+          rank: PREFERRED_SOURCE_TYPES.indexOf((c.attrs.type ?? "").toLowerCase()),
+        }))
+        .filter((c) => c.set)
+        .sort((a, b) => (a.rank === -1 ? 99 : a.rank) - (b.rank === -1 ? 99 : b.rank));
+      const fallback = ranked.length ? pickFromSrcset(ranked[0].set) : null;
+      const rest = n.children.filter((child) => !sources.includes(child as never));
+      for (const child of normalizeImages(rest)) {
+        if (child.type === "el" && child.tag === "img" && !child.attrs.src && fallback)
+          child.attrs.src = fallback;
+        out.push(child);
+      }
+      continue;
+    }
+    out.push({ ...n, children: normalizeImages(n.children) });
   }
   return out;
 }
@@ -561,7 +651,7 @@ export function sanitizeHtml(html: string, opts: SanitizeOptions = {}): string {
   const body = htmlEl?.childNodes.find(
     (n): n is P5Element => "tagName" in n && n.tagName === "body",
   );
-  const nodes = toSNodes(body ? body.childNodes : []);
+  const nodes = normalizeImages(toSNodes(body ? body.childNodes : []));
   const cleaned = fixContentModel(
     tidy(clean(nodes, { ...opts, trackerHosts: opts.trackerHosts ?? DEFAULT_TRACKER_HOSTS })),
     "body",
@@ -577,20 +667,19 @@ export function sanitizeHtml(html: string, opts: SanitizeOptions = {}): string {
 /** Collect the image references in HTML (absolute http(s) URLs and cid:). */
 export function imageRefs(html: string, baseUrl?: string): string[] {
   const refs = new Set<string>();
-  const visit = (nodes: P5Node[]) => {
+  const visit = (nodes: SNode[]) => {
     for (const n of nodes) {
-      if (!("tagName" in n)) continue;
-      const el = n;
-      if (el.tagName === "img") {
-        const src = el.attrs.find((a) => a.name === "src")?.value.trim() ?? "";
+      if (n.type !== "el" || DROP_WITH_CONTENT.has(n.tag)) continue;
+      if (n.tag === "img") {
+        const src = n.attrs.src?.trim() ?? "";
         const ref = src.toLowerCase().startsWith("cid:")
           ? src
           : safeUrl(src, baseUrl, ["http:", "https:"]);
-        if (ref && !isTrackingPixel(attrsOf(el), ref, DEFAULT_TRACKER_HOSTS)) refs.add(ref);
+        if (ref && !isTrackingPixel(n.attrs, ref, DEFAULT_TRACKER_HOSTS)) refs.add(ref);
       }
-      visit(el.childNodes);
+      visit(n.children);
     }
   };
-  visit(parse(html).childNodes);
+  visit(normalizeImages(toSNodes(parse(html).childNodes)));
   return [...refs];
 }

@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vite-plus/test";
-import { imageRefs, sanitizeHtml, stripEmoji } from "../src/core/sanitize.ts";
+import { imageRefs, pickFromSrcset, sanitizeHtml, stripEmoji } from "../src/core/sanitize.ts";
 import { assertWellFormedXml } from "./support/xml.ts";
 
 const fixtureDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/newsletters");
@@ -82,6 +82,44 @@ describe("sanitizer: images", () => {
   test("imageRefs lists embeddable images and skips pixels", () => {
     const html = readFileSync(path.join(fixtureDir, "layout-table.html"), "utf8");
     expect(imageRefs(html)).toEqual(["https://cdn.example.com/logo.png", "cid:photo1@example.com"]);
+  });
+
+  test("images inside picture elements are kept (Substack wraps every photo in one)", () => {
+    const html = `<picture><source type="image/webp" srcset="https://cdn.example.com/a.webp 1456w"><img src="https://cdn.example.com/a.jpg" alt="A"></picture>`;
+    expect(imageRefs(html)).toEqual(["https://cdn.example.com/a.jpg"]);
+    expect(sanitizeHtml(html, { resolveImage: () => "images/a.jpg" })).toBe(
+      `<img src="images/a.jpg" alt="A"/>`,
+    );
+  });
+
+  test("a picture whose img has no src uses its JPEG source over WebP", () => {
+    const html = `<picture><source type="image/webp" srcset="https://x.example/a.webp 800w"><source type="image/jpeg" srcset="https://x.example/a-424.jpg 424w, https://x.example/a-848.jpg 848w"><img alt="A"></picture>`;
+    expect(imageRefs(html)).toEqual(["https://x.example/a-848.jpg"]);
+  });
+
+  test("lazy-loaded images use data-src or srcset instead of the placeholder", () => {
+    expect(
+      imageRefs(
+        `<img src="data:image/gif;base64,R0lGOD" data-src="https://x.example/lazy.jpg">` +
+          `<img srcset="https://x.example/s.jpg 400w, https://x.example/m.jpg 1200w, https://x.example/l.jpg 2400w">` +
+          `<img src="/rel.png">`,
+        "https://x.example/post",
+      ),
+    ).toEqual([
+      "https://x.example/lazy.jpg",
+      "https://x.example/m.jpg",
+      "https://x.example/rel.png",
+    ]);
+  });
+
+  test("pickFromSrcset", () => {
+    expect(pickFromSrcset("a.jpg 1x, b.jpg 2x, c.jpg 3x")).toBe("b.jpg");
+    expect(pickFromSrcset("a.jpg 2000w, b.jpg 3000w")).toBe("a.jpg");
+    expect(pickFromSrcset("https://x.example/w_1456,c_limit/a.jpg 1456w")).toBe(
+      "https://x.example/w_1456,c_limit/a.jpg",
+    );
+    expect(pickFromSrcset("only.jpg")).toBe("only.jpg");
+    expect(pickFromSrcset("")).toBeNull();
   });
 });
 
