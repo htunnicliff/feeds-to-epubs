@@ -109,7 +109,7 @@ The job runs on `ubuntu-24.04-arm`, so the arm64 image builds natively, with the
    "grants": [{ "src": ["tag:ci"], "dst": ["<the Pi's 100.x IP or tag>"], "ip": ["tcp:22"] }]
    ```
 
-   Then in _Settings → Trust credentials_, select **Credential → OpenID Connect**: issuer GitHub, subject `repo:htunnicliff/feeds-to-epubs:environment:production`, scope `auth_keys` (write) and tag `tag:ci`. Generate it and save the **Client ID** and **Audience** (neither is secret) in the deploy item as `ci/tailscale-client-id` and `ci/tailscale-audience`.
+   Then in _Settings → Trust credentials_, select **Credential → OpenID Connect**: issuer GitHub, subject `repo:<owner>@<owner id>/<repo>@<repo id>:environment:production` (GitHub's token carries the numeric ids, and the credential page shows the exact value it received after the first attempt), scope `auth_keys` (write) and tag `tag:ci`. Generate it and save the **Client ID** and **Audience** (neither is secret) in the deploy item as `ci/tailscale-client-id` and `ci/tailscale-audience`.
 
 3. **1Password.** Create a service account with read access to the `Dev` vault only. It can read everything in that vault, so if `Dev` holds unrelated items, move the `feeds-to-epubs-deploy` and `Pi` items to a vault of their own and update the paths in `op.env` and `ci.yml`.
 4. **GitHub.** In _Settings → Environments → production_ (created by the first run, or create it now), add the service-account token as the environment secret `OP_SERVICE_ACCOUNT_TOKEN`, and limit deployment branches to `main`. Then turn CD on with the repository variable `CD_ENABLED` = `true` (_Settings → Secrets and variables → Actions → Variables_). Set it to anything else to pause deploys.
