@@ -18,6 +18,8 @@ services:
       TRUST_CF_CONNECTING_IP: "true"
       # Lets the "Optimize images for e-ink" transform run ImageMagick.
       IMAGE_PROCESSING: "true"
+      # Lets the Instagram source run instaloader (#47).
+      INSTAGRAM_SOURCE: "true"
     volumes:
       - ./data:/data
     secrets:

@@ -1,6 +1,7 @@
 import { schemaFields } from "../web/forms.ts";
 import { downloadDelivery } from "./delivery/download.ts";
 import { kindleJmap } from "./delivery/kindle-jmap.ts";
+import { instagramSource } from "./sources/instagram/instagram.ts";
 import { jmapMailbox } from "./sources/jmap-mailbox.ts";
 import { einkTransform } from "./transforms/eink.ts";
 import { imagesTransform } from "./transforms/images.ts";
@@ -14,6 +15,7 @@ import type { AnyPlugin, DeliveryPlugin, SourcePlugin, TransformPlugin } from ".
  */
 export const plugins: readonly AnyPlugin[] = [
   jmapMailbox,
+  instagramSource,
   // Before images, so the full article's pictures are embedded too.
   readabilityTransform,
   imagesTransform,

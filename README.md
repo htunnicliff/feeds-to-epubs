@@ -100,6 +100,12 @@ docker compose exec app node src/cli.ts revoke-sessions ada@example.com
 
 Each invite command prints the URL to send. A recovery invite adds a passkey to the existing account; it does not create a new one. With `compose.dev.yaml`, add `-f compose.yaml -f compose.dev.yaml` after `docker compose`.
 
+## Instagram
+
+The `instagram` source reads the accounts you list as you, with your browser's Instagram session ([instaloader](https://instaloader.github.io/) runs in the container). Instagram has no API for this, so it is against Instagram's terms: Instagram may sign the session out, ask "was this you?", or in rare cases restrict the account for a while. To keep that unlikely, the source reads Instagram at most every 3 hours (plus up to an hour of random delay), takes only new posts, and pauses for 24 hours at the first rate limit or challenge.
+
+Setup: sign in on instagram.com in your browser, open the developer tools, and copy the value of the `sessionid` cookie (Application/Storage → Cookies → instagram.com). Create an "Instagram accounts" source, list usernames one per line, and paste the cookie into the sessionid field; it is stored encrypted. Keep "Embed images" on for editions that use it. If a run says "Instagram session expired", sign in again in the browser and paste the new cookie. Signing out of Instagram in that browser ends the session too, so use a browser profile you leave signed in.
+
 ## Using it from Claude
 
 The app is an MCP server, so Claude can list your editions, build and send one (to your Kindle, say) and check how the run went. To connect it, in Claude open **Settings → Connectors → Add custom connector** and enter `https://<your hostname>/mcp`. Claude opens a sign-in page: sign in with your passkey, then approve the connection. After that you can ask Claude things like "send my morning reading to my Kindle now".

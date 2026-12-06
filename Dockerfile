@@ -34,12 +34,19 @@ ENV NODE_ENV=production \
     DATA_DIR=/data \
     WEB_DIR=/app/web \
     PORT=3000 \
-    HOST=0.0.0.0
+    HOST=0.0.0.0 \
+    INSTALOADER_PYTHON=/opt/instaloader/bin/python
 # ImageMagick for the "Optimize images for e-ink" transform (#44), with a
 # deny-by-default policy: JPEG/PNG/GIF/WebP only, no delegates, small limits.
+# Python + instaloader (hash-pinned, docker/instaloader-requirements.txt) for
+# the Instagram source (#47).
+COPY docker/instaloader-requirements.txt /tmp/instaloader-requirements.txt
 RUN apt-get update \
- && apt-get install --yes --no-install-recommends imagemagick-6.q16 \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install --yes --no-install-recommends imagemagick-6.q16 python3 python3-venv \
+ && python3 -m venv /opt/instaloader \
+ && /opt/instaloader/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: \
+      -r /tmp/instaloader-requirements.txt \
+ && rm -rf /var/lib/apt/lists/* /tmp/instaloader-requirements.txt
 COPY --chown=root:root --chmod=0444 docker/imagemagick-policy.xml /etc/ImageMagick-6/policy.xml
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --home-dir /nonexistent --shell /usr/sbin/nologin app \
