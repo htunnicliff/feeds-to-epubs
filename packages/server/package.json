@@ -10,8 +10,10 @@
   },
   "dependencies": {
     "@better-auth/passkey": "catalog:",
+    "@mozilla/readability": "catalog:",
     "better-auth": "catalog:",
     "json-meta-client": "catalog:",
+    "linkedom": "catalog:",
     "parse5": "catalog:",
     "zod": "catalog:"
   },

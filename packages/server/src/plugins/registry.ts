@@ -3,6 +3,7 @@ import { downloadDelivery } from "./delivery/download.ts";
 import { kindleJmap } from "./delivery/kindle-jmap.ts";
 import { jmapMailbox } from "./sources/jmap-mailbox.ts";
 import { imagesTransform } from "./transforms/images.ts";
+import { readabilityTransform } from "./transforms/readability.ts";
 import type { AnyPlugin, DeliveryPlugin, SourcePlugin, TransformPlugin } from "./types.ts";
 
 /**
@@ -12,6 +13,8 @@ import type { AnyPlugin, DeliveryPlugin, SourcePlugin, TransformPlugin } from ".
  */
 export const plugins: readonly AnyPlugin[] = [
   jmapMailbox,
+  // Before images, so the full article's pictures are embedded too.
+  readabilityTransform,
   imagesTransform,
   downloadDelivery,
   kindleJmap,
