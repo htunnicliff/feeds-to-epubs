@@ -1,4 +1,1 @@
-# Only the passphrase provider's salt (not secret). Every setting comes from
-# 1Password through environment variables (op.env, #49);
-# `vp run check:stack-config` rejects any setting here.
-encryptionsalt: v1:oTJ5qn5EXN8=:v1:JpdkLIw8zhHEcrl+:9m9dP04Y1k7yDbOEdMb/u3iRLbCvpA==
+encryptionsalt: v1:oNX2K85Lm9o=:v1:igvT5AENVta+CDgm:qK34f2MCt561U4kvD/3xrH42Zf/3eA==
