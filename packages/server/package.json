@@ -12,12 +12,16 @@
     "@better-auth/cimd": "catalog:",
     "@better-auth/mcp": "catalog:",
     "@better-auth/passkey": "catalog:",
+    "@fontsource/fraunces": "catalog:",
+    "@fontsource/inter": "catalog:",
     "@modelcontextprotocol/server": "catalog:",
     "@mozilla/readability": "catalog:",
+    "@resvg/resvg-wasm": "catalog:",
     "better-auth": "catalog:",
     "json-meta-client": "catalog:",
     "linkedom": "catalog:",
     "parse5": "catalog:",
+    "satori": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

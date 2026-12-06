@@ -603,6 +603,14 @@ export class Repo {
     return r ? toRun(r) : null;
   }
 
+  /** How many books the edition has delivered (successful runs). */
+  systemSuccessCount(editionId: string): number {
+    const r = this.db
+      .prepare("SELECT COUNT(*) AS n FROM run WHERE edition_id = ? AND status = 'success'")
+      .get(editionId) as { n: number };
+    return r.n;
+  }
+
   /** At boot, runs left "running" by a crash are marked failed so the lock frees. */
   systemFailInterruptedRuns(): number {
     return this.db

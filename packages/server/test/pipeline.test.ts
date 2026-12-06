@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as z from "zod";
 import { MANUAL_TRIGGER } from "../src/core/trigger.ts";
+import { readZip } from "../src/core/epub/zip.ts";
 import {
   defineDelivery,
   defineSource,
@@ -117,6 +118,24 @@ describe("edition pipeline", () => {
     expect(t.repo.systemCountUnsent(t.edition.id)).toBe(0);
     expect(run?.log).toContain('Source "Letters": 2 new items');
     expect(run?.log).toContain("got ");
+  });
+
+  it("numbers each book in the edition's series and gives it a cover", async () => {
+    const t = await setup();
+    t.state.items.push(item(1));
+    await t.pipeline.runEdition(t.edition, "manual");
+    t.state.items.push(item(2));
+    const run = await t.pipeline.runEdition(t.edition, "manual");
+    expect(run?.log).not.toContain("Cover failed");
+    const opfs = t.state.delivered.map(
+      (e) => readZip(e.bytes).get("OEBPS/content.opf")?.toString() ?? "",
+    );
+    expect(opfs[0]).toContain(`<meta name="calibre:series" content="Daily"/>`);
+    expect(opfs[0]).toContain(`<meta name="calibre:series_index" content="1"/>`);
+    expect(opfs[1]).toContain(`<meta name="calibre:series_index" content="2"/>`);
+    expect(opfs[1]).toContain(`properties="cover-image"`);
+    const png = readZip(t.state.delivered[1].bytes).get("OEBPS/images/cover.png");
+    expect(png?.subarray(1, 4).toString()).toBe("PNG");
   });
 
   it("titles a second book on the same day with the time too", async () => {

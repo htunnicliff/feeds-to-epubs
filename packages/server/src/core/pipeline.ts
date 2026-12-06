@@ -6,7 +6,9 @@ import type { Registry } from "../plugins/registry.ts";
 import type { SecretStore } from "../plugins/secrets.ts";
 import { type Item, PermanentError, RetryableError, type SourcePlugin } from "../plugins/types.ts";
 import { buildEdition, type EditionSection, EpubTooLargeError, longDate } from "./epub/build.ts";
+import { renderCover } from "./epub/cover.ts";
 import { createEditionFiles } from "./files.ts";
+import { stripEmoji } from "./sanitize.ts";
 import type { Edition, Repo, Run, SourceInstance, StoredItem } from "./repo.ts";
 
 export interface PipelineDeps {
@@ -26,6 +28,9 @@ export interface PipelineDeps {
 
 /** Most items one edition run takes; the rest wait for the next run. */
 export const MAX_ITEMS_PER_RUN = 200;
+
+/** Cover text without emoji (the cover fonts have none). */
+const plain = (s: string) => stripEmoji(s, { trim: true }) || s;
 
 function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
@@ -260,9 +265,33 @@ export class Pipeline {
     const withTime =
       previous !== null &&
       longDate(new Date(previous.startedAt), timeZone) === longDate(date, timeZone);
+    // Every book of an edition is one series; this book is its next issue.
+    const issue = repo.systemSuccessCount(edition.id) + 1;
+    let cover: { data: Uint8Array; mime: "image/png" } | undefined;
+    try {
+      cover = {
+        mime: "image/png",
+        data: await renderCover({
+          name: plain(edition.name),
+          date,
+          timeZone,
+          issue,
+          withTime,
+          sections: sections.map((s) => ({
+            title: plain(s.title),
+            headlines: s.items.map((i) => plain(i.title)),
+          })),
+        }),
+      };
+    } catch (err) {
+      // A book without a cover is still worth sending.
+      log(`Cover failed, sending without one: ${errorMessage(err)}`);
+    }
     let epubs;
     try {
       epubs = buildEdition({
+        issue,
+        cover,
         name: edition.name,
         date,
         timeZone,

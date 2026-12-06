@@ -152,3 +152,5 @@ The `kindle-jmap` delivery emails each EPUB from your own mail account (Fastmail
 4. Create an edition with the "Send to Kindle" delivery, your Kindle address and the approved sending address, then use **Build now** to check it arrives.
 
 Amazon accepts attachments up to 50 MB per email. Editions larger than that are split into numbered volumes, each sent as its own email.
+
+Every book gets a generated cover: the edition's name, the date, its issue number and the first few headlines, in black and white for e-ink. Each edition keeps one of three designs, picked from its name. Every book is also marked as the next issue of a series named after its edition (EPUB 3 `belongs-to-collection` and calibre's `calibre:series`). calibre, KOReader, Apple Books and Kobo group books by that; Kindle's "Group series in library" has so far only grouped books bought from Amazon, so on a Kindle the titles, which all start with the edition's name, are what keep an edition together.

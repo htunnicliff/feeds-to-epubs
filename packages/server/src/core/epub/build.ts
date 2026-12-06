@@ -24,6 +24,14 @@ export interface BuildEditionOptions {
   withTime?: boolean;
   /** Remove color emoji from titles and text (for readers without emoji fonts, i.e. Kindle). */
   stripEmoji?: boolean;
+  /**
+   * Issue number in the edition's series. Every book is marked as part of
+   * one series named after the edition (EPUB 3 collection and calibre
+   * metadata), with this as its position.
+   */
+  issue?: number;
+  /** Cover image (see cover.ts), on every volume. */
+  cover?: { data: Uint8Array; mime: "image/png" | "image/jpeg" };
 }
 
 const IMAGE_TYPES: Record<string, string> = {
@@ -203,6 +211,24 @@ interface VolumeInput {
   sections: { title: string; chapters: PreparedChapter[] }[];
 }
 
+/**
+ * Series metadata: EPUB 3 `belongs-to-collection` plus calibre's
+ * `calibre:series` (read by calibre, KOReader and many other readers).
+ */
+function seriesMeta(opts: BuildEditionOptions): string[] {
+  const name = escapeXml(opts.name);
+  const out = [
+    `<meta property="belongs-to-collection" id="series">${name}</meta>`,
+    `<meta refines="#series" property="collection-type">series</meta>`,
+  ];
+  if (opts.issue !== undefined)
+    out.push(`<meta refines="#series" property="group-position">${opts.issue}</meta>`);
+  out.push(`<meta name="calibre:series" content="${escapeAttr(opts.name)}"/>`);
+  if (opts.issue !== undefined)
+    out.push(`<meta name="calibre:series_index" content="${opts.issue}"/>`);
+  return out;
+}
+
 function buildVolume(vol: VolumeInput, opts: BuildEditionOptions, modified: Date): Uint8Array {
   const lang = opts.language ?? "en";
   const uid = `urn:uuid:${randomUUID()}`;
@@ -304,6 +330,14 @@ ${ncxPoints}
   });
   manifest.push(`<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>`);
 
+  if (opts.cover) {
+    const ext = opts.cover.mime === "image/png" ? "png" : "jpg";
+    files.push({ name: `OEBPS/images/cover.${ext}`, data: opts.cover.data });
+    manifest.push(
+      `<item id="cover-image" href="images/cover.${ext}" media-type="${opts.cover.mime}" properties="cover-image"/>`,
+    );
+  }
+
   files.push({ name: "OEBPS/styles.css", data: STYLES });
   manifest.push(`<item id="css" href="styles.css" media-type="text/css"/>`);
 
@@ -317,6 +351,7 @@ ${ncxPoints}
 <dc:creator>Feeds to EPUBs</dc:creator>
 <dc:date>${stamp.date}</dc:date>
 <meta property="dcterms:modified">${modifiedStamp}</meta>
+${seriesMeta(opts).join("\n")}${opts.cover ? `\n<meta name="cover" content="cover-image"/>` : ""}
 </metadata>
 <manifest>
 ${manifest.join("\n")}
