@@ -6,8 +6,8 @@ import { currentSession, type PagesDeps } from "./context.ts";
 import { registerAdminPages } from "./admin.ts";
 import { connectedApps, connectedAppsSection, registerConnectPages } from "./connect.ts";
 import { registerDownloads } from "./downloads.ts";
-import { registerRunPages } from "./runs.ts";
-import { describeTrigger, registerEditionPages } from "./editions.ts";
+import { formatTime, registerRunPages, runLine } from "./runs.ts";
+import { describeTrigger, formatLocal, registerEditionPages } from "./editions.ts";
 import { registerSourcePages } from "./sources.ts";
 import { html } from "./html.ts";
 import { formatDate, type PageUser, renderPage } from "./layout.ts";
@@ -82,11 +82,32 @@ export function registerPages(router: Router, deps: PagesDeps): void {
     if (!session) return redirect("/sign-in");
     const user: PageUser = session.user;
     const editions = deps.repo.listEditions(user.id);
+    const sources = deps.repo.listSources(user.id);
+    const failing = sources.filter((s) => s.enabled && s.lastError);
     return renderPage(assets, {
       title: "Home",
       page: "home",
       user,
       body: html`<h1>Hello, ${user.name}</h1>
+        ${
+          failing.length === 0
+            ? null
+            : html`<section class="panel attention" aria-label="Sources with problems">
+                <h2>
+                  ${failing.length === 1 ? "A source needs attention" : "Sources need attention"}
+                </h2>
+                <ul class="items">
+                  ${failing.map(
+                    (s) =>
+                      html`<li>
+                        <a href="/sources/${s.id}"><strong>${s.name}</strong></a>
+                        <p class="error">${s.lastError}</p>
+                        ${s.lastPolledAt ? html`<p class="muted">Last tried ${formatTime(s.lastPolledAt)}</p>` : null}
+                      </li>`,
+                  )}
+                </ul>
+              </section>`
+        }
         ${
           editions.length === 0
             ? html`<p>
@@ -95,15 +116,30 @@ export function registerPages(router: Router, deps: PagesDeps): void {
               </p>`
             : html`<h2>Your editions</h2>
                 <ul class="items">
-                  ${editions.map(
-                    (e) =>
-                      html`<li>
-                        <a href="/editions/${e.id}"><strong>${e.name}</strong></a>
-                        ${e.enabled ? null : html` <span class="badge">paused</span>`}
-                        <p class="muted">${describeTrigger(e)}</p>
-                      </li>`,
-                  )}
+                  ${editions.map((e) => {
+                    const tz =
+                      e.trigger.schedule.kind === "none" ? null : e.trigger.schedule.timeZone;
+                    const when = (ms: number) => (tz ? formatLocal(ms, tz) : formatTime(ms));
+                    const waiting = deps.repo.systemCountUnsent(e.id);
+                    return html`<li>
+                      <a href="/editions/${e.id}"><strong>${e.name}</strong></a>
+                      ${e.enabled ? null : html` <span class="badge">paused</span>`}
+                      <p class="muted">${describeTrigger(e)}</p>
+                      <p>${runLine(e.id, deps.repo.listRuns(user.id, e.id, 1)[0], when)}</p>
+                      <p class="muted">
+                        ${waiting === 0 ? "No new items waiting" : `${waiting} new item${waiting === 1 ? "" : "s"} waiting`}
+                      </p>
+                    </li>`;
+                  })}
                 </ul>`
+        }
+        ${
+          sources.length === 0 || editions.length === 0
+            ? null
+            : html`<p class="muted">
+                ${sources.length} source${sources.length === 1 ? "" : "s"} ·
+                <a href="/sources">manage sources</a>
+              </p>`
         }`,
     });
   });

@@ -309,3 +309,24 @@ describe("Build now and history pages", () => {
     expect(page).toContain("2 new items");
   });
 });
+
+describe("home page", () => {
+  it("shows each edition's last build and waiting items, and failing sources first", async () => {
+    const t = await setup();
+    const home = async () =>
+      (await (await t.app.fetch(get("/", { cookie: t.ada.cookie }))).text()).replace(/\s+/g, " ");
+    t.state.items.push(item(1));
+    const run = await t.pipeline.runEdition(t.edition, "manual");
+    let page = await home();
+    expect(page).toContain(`href="/editions/${t.edition.id}/runs/${run!.id}"`);
+    expect(page).toContain("No new items waiting");
+    expect(page).not.toContain("needs attention");
+
+    t.state.pullError = new Error("Mailbox not found");
+    await t.pipeline.pollSource(t.source);
+    page = await home();
+    expect(page).toContain("A source needs attention");
+    expect(page).toContain("Mailbox not found");
+    expect(page.indexOf("needs attention")).toBeLessThan(page.indexOf("Your editions"));
+  });
+});

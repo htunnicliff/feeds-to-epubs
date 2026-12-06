@@ -430,3 +430,11 @@ pre.log {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+.panel.attention {
+  border-color: var(--danger);
+}
+
+.panel h2 {
+  margin-top: 0;
+}
