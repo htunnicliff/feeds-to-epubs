@@ -141,10 +141,11 @@ describe("committed stack files", () => {
   });
 });
 
+const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
+const refs = (text: string, re: RegExp) =>
+  Object.fromEntries([...text.matchAll(re)].map((m) => [m[1], m[2]]));
+
 describe("1Password references", () => {
-  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8");
-  const refs = (text: string, re: RegExp) =>
-    Object.fromEntries([...text.matchAll(re)].map((m) => [m[1], m[2]]));
   const local = refs(read("../op.env"), /^([A-Z_]+)="(op:\/\/[^"]+)"$/gm);
   const ci = refs(read("../../.github/workflows/ci.yml"), /^\s+([A-Z_]+): (op:\/\/\S.*)$/gm);
   const pulumiEnv = [
