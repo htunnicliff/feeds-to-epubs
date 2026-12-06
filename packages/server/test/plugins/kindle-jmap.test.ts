@@ -3,6 +3,7 @@ import {
   createKindleJmapDelivery,
   EpubTooLargeForKindleError,
   KINDLE_MAX_BYTES,
+  kindleFilename,
   KindleJmapConfig,
   SUBMISSION_TOKEN_SECRET,
 } from "../../src/plugins/delivery/kindle-jmap.ts";
@@ -49,7 +50,7 @@ describe("kindle-jmap", () => {
 
   it("uploads the EPUB, then drafts and submits it in one request", async () => {
     const result = await send();
-    expect(result?.message).toBe("Sent daily-2026-12-05.epub to reader_123@kindle.com");
+    expect(result?.message).toBe('Sent "Daily, Dec 5" to reader_123@kindle.com');
 
     const [upload] = [...server.uploads.values()];
     expect(upload?.type).toBe("application/epub+zip");
@@ -67,7 +68,7 @@ describe("kindle-jmap", () => {
     expect(parts[1]).toEqual({
       blobId,
       type: "application/epub+zip",
-      name: "daily-2026-12-05.epub",
+      name: "Daily, Dec 5.epub",
       disposition: "attachment",
     });
     expect(server.submissions).toEqual([
@@ -100,5 +101,15 @@ describe("kindle-jmap", () => {
   it("only accepts Kindle addresses", () => {
     expect(() => KindleJmapConfig.parse({ ...config, kindleAddress: "me@gmail.com" })).toThrow();
     expect(KindleJmapConfig.parse({ ...config, kindleAddress: "x@free.kindle.com" })).toBeTruthy();
+  });
+});
+
+describe("kindleFilename", () => {
+  it("names the attachment after the edition title", () => {
+    expect(kindleFilename("Morning reading · 2026-12-05 21:27")).toBe(
+      "Morning reading · 2026-12-05 21.27.epub",
+    );
+    expect(kindleFilename('A/B: "c" (1 of 2)')).toBe("A-B. -c- (1 of 2).epub");
+    expect(kindleFilename("  ")).toBe("Edition.epub");
   });
 });

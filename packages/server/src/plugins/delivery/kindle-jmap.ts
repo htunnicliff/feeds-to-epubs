@@ -106,7 +106,8 @@ export function createKindleJmapDelivery(deps: { resolver?: Resolver } = {}) {
                   {
                     blobId: upload.blobId,
                     type: "application/epub+zip",
-                    name: epub.filename,
+                    // Send to Kindle titles the book after the attachment's name.
+                    name: kindleFilename(epub.title),
                     disposition: "attachment",
                   },
                 ],
@@ -132,7 +133,7 @@ export function createKindleJmapDelivery(deps: { resolver?: Resolver } = {}) {
           throw new PermanentError(
             `Mail server refused the message: ${notCreated.type}${notCreated.description ? ` (${notCreated.description})` : ""}`,
           );
-        return { message: `Sent ${epub.filename} to ${cfg.kindleAddress}` };
+        return { message: `Sent "${epub.title}" to ${cfg.kindleAddress}` };
       } catch (err) {
         throw mapJmapError(err);
       } finally {
@@ -140,6 +141,22 @@ export function createKindleJmapDelivery(deps: { resolver?: Resolver } = {}) {
       }
     },
   });
+}
+
+/**
+ * Send to Kindle ignores the EPUB's own title and names the book after the
+ * attachment, so the attachment carries the readable title:
+ * "Morning reading · 2026-12-05 21:27" → "Morning reading · 2026-12-05 21.27.epub".
+ */
+export function kindleFilename(title: string): string {
+  const safe = title
+    .replaceAll(":", ".")
+    // oxlint-disable-next-line no-control-regex
+    .replace(/[\\/*?"<>|\u0000-\u001f]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120);
+  return `${safe || "Edition"}.epub`;
 }
 
 export const kindleJmap = createKindleJmapDelivery();
