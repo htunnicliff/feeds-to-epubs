@@ -72,7 +72,7 @@ const DROP_WITH_CONTENT = new Set([
   "param",
 ]);
 
-const COMMON: readonly string[] = ["title", "lang", "dir"];
+const COMMON: readonly string[] = ["title", "lang", "dir", "id"];
 const ALLOWED: Record<string, readonly string[]> = {
   p: [],
   br: [],
@@ -398,6 +398,71 @@ function flattenTable(node: SNode & { type: "el" }): SNode[] {
   return out;
 }
 
+/**
+ * An id that is a valid XML name, so EPUB checkers accept it: characters
+ * outside [A-Za-z0-9_.-] become "_", and a leading digit, dot or hyphen
+ * gets an "x" in front ("fn:1" → "fn_1", "1" → "x1"). Links to the id are
+ * rewritten the same way, so they still match.
+ */
+function xmlId(value: string): string {
+  const id = value.trim().replace(/[^A-Za-z0-9_.-]/g, "_");
+  return id && !/^[A-Za-z_]/.test(id) ? `x${id}` : id;
+}
+
+/**
+ * The fragment of a link to a spot in the same document ("#fn1", or the
+ * item's own URL plus "#fn1"), decoded; null for any other link.
+ */
+function samePageFragment(href: string, base: string | undefined): string | null {
+  const raw = href.trim();
+  let hash: string | null = null;
+  if (raw.startsWith("#")) hash = raw.slice(1);
+  else if (base) {
+    try {
+      const url = new URL(raw, base);
+      const page = new URL(base);
+      if (url.hash && url.origin === page.origin && url.pathname === page.pathname)
+        hash = url.hash.slice(1);
+    } catch {
+      return null;
+    }
+  }
+  if (!hash) return null;
+  try {
+    return decodeURIComponent(hash);
+  } catch {
+    return hash;
+  }
+}
+
+/**
+ * Make ids unique (the first keeps it) and drop in-page links whose target
+ * didn't survive sanitizing, so no link points nowhere.
+ */
+function fixInPageLinks(nodes: SNode[]): void {
+  const ids = new Set<string>();
+  const walkIds = (list: SNode[]) => {
+    for (const n of list) {
+      if (n.type !== "el") continue;
+      if (n.attrs.id !== undefined) {
+        if (ids.has(n.attrs.id)) delete n.attrs.id;
+        else ids.add(n.attrs.id);
+      }
+      walkIds(n.children);
+    }
+  };
+  const walkLinks = (list: SNode[]) => {
+    for (const n of list) {
+      if (n.type !== "el") continue;
+      if (n.tag === "a" && n.attrs.href?.startsWith("#") && !ids.has(n.attrs.href.slice(1)))
+        delete n.attrs.href;
+      walkLinks(n.children);
+    }
+  };
+  walkIds(nodes);
+  walkLinks(nodes);
+}
+
 function clean(
   nodes: SNode[],
   opts: Required<Pick<SanitizeOptions, "trackerHosts">> & SanitizeOptions,
@@ -426,14 +491,21 @@ function clean(
       if (value !== undefined) attrs[name] = value;
     }
     if (attrs.dir && !["ltr", "rtl", "auto"].includes(attrs.dir)) delete attrs.dir;
+    if (attrs.id !== undefined) attrs.id = xmlId(attrs.id);
     if (tag === "a") {
+      // Old-style anchors (<a name="fn1">) are link targets too.
+      if (attrs.id === undefined && node.attrs.name) attrs.id = xmlId(node.attrs.name);
+      const fragment = attrs.href === undefined ? null : samePageFragment(attrs.href, opts.baseUrl);
       const href =
-        attrs.href === undefined
-          ? null
-          : safeUrl(attrs.href, opts.baseUrl, ["http:", "https:", "mailto:"]);
+        fragment !== null
+          ? `#${xmlId(fragment)}`
+          : attrs.href === undefined
+            ? null
+            : safeUrl(attrs.href, opts.baseUrl, ["http:", "https:", "mailto:"]);
       if (href) attrs.href = href;
       else delete attrs.href;
     }
+    if (attrs.id === "") delete attrs.id;
     if (tag === "img") {
       const rawSrc = (node.attrs.src ?? "").trim();
       const src = rawSrc.toLowerCase().startsWith("cid:")
@@ -501,7 +573,12 @@ function tidy(nodes: SNode[]): SNode[] {
     }
     n.children = tidy(n.children);
     const empty = n.children.every((c) => c.type === "text" && !c.value.trim());
-    if (empty && (n.tag === "div" || n.tag === "span" || n.tag === "p")) {
+    // An empty element with an id may be a link target (a footnote anchor): keep it.
+    if (
+      empty &&
+      n.attrs.id === undefined &&
+      (n.tag === "div" || n.tag === "span" || n.tag === "p")
+    ) {
       if (n.children.length) out.push({ type: "text", value: " " });
       continue;
     }
@@ -658,6 +735,7 @@ export function sanitizeHtml(html: string, opts: SanitizeOptions = {}): string {
     false,
   );
   stripWrapMarkers(cleaned);
+  fixInPageLinks(cleaned);
   if (opts.stripEmoji) stripEmojiNodes(cleaned);
   return serializeXhtml(cleaned)
     .replace(/\n{3,}/g, "\n\n")

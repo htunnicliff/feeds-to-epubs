@@ -123,6 +123,42 @@ describe("sanitizer: images", () => {
   });
 });
 
+describe("sanitizer: in-page links", () => {
+  const base = "https://writer.example.com/p/post";
+
+  test("footnote links stay in the book", () => {
+    const out = sanitizeHtml(
+      `<p>Claim<sup><a href="#fn:1" id="fnref:1">1</a></sup> and <a href="${base}#fn2">2</a></p>` +
+        `<ol><li id="fn:1">Note one <a href="#fnref:1">↩</a></li></ol><p><a name="fn2"></a>Note two</p>`,
+      { baseUrl: base },
+    );
+    expect(out).toContain(`<a id="fnref_1" href="#fn_1">1</a>`);
+    expect(out).toContain(`<a href="#fn2">2</a>`);
+    expect(out).toContain(`<li id="fn_1">Note one <a href="#fnref_1">↩</a></li>`);
+    expect(out).toContain(`<a id="fn2"></a>Note two`);
+    assertWellFormedXml(`<div>${out}</div>`);
+  });
+
+  test("links to targets that don't exist lose their href; duplicate ids are dropped", () => {
+    expect(sanitizeHtml(`<a href="#nowhere">x</a>`)).toBe("<a>x</a>");
+    expect(sanitizeHtml(`<p id="a">1</p><p id="a">2</p><p id="1st">3</p>`)).toBe(
+      `<p id="a">1</p><p>2</p><p id="x1st">3</p>`,
+    );
+  });
+
+  test("links to other pages keep their absolute URL", () => {
+    expect(sanitizeHtml(`<a href="/other#top">x</a>`, { baseUrl: base })).toBe(
+      `<a href="https://writer.example.com/other#top">x</a>`,
+    );
+  });
+
+  test("empty anchors with an id survive tidying", () => {
+    expect(sanitizeHtml(`<span id="t"></span><a href="#t">top</a>`)).toBe(
+      `<span id="t"></span><a href="#t">top</a>`,
+    );
+  });
+});
+
 describe("sanitizer: structure", () => {
   test("layout tables are flattened; data tables are kept", () => {
     const out = sanitizeHtml(
