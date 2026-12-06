@@ -36,7 +36,7 @@ function runSummary(run: Run, publicUrl: URL) {
     finishedAt: iso(run.finishedAt),
     itemCount: run.itemCount,
     error: run.error,
-    url: new URL(`/runs/${run.id}`, publicUrl).href,
+    url: new URL(`/editions/${run.editionId}/runs/${run.id}`, publicUrl).href,
   };
 }
 
@@ -97,6 +97,32 @@ export function createMcpServer(deps: McpDeps, userId: string): McpServer {
       if (!run) return failure(`"${edition.name}" is already building. Check its last run.`);
       log.info("build started from Claude", { edition: edition.id, run: run.id, user: userId });
       return result({ started: true, edition: edition.name, run: runSummary(run, publicUrl) });
+    },
+  );
+
+  server.registerTool(
+    "list_waiting_items",
+    {
+      title: "List an edition's waiting items",
+      description:
+        "The items an edition hasn't delivered yet, oldest first: what its next book would contain (up to 200 per book). Each has its title, source, author, link and date.",
+      inputSchema: z.object({
+        edition_id: z.string().describe("Edition id from list_editions"),
+        limit: z.number().int().min(1).max(200).optional().describe("Default 50"),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ edition_id, limit }) => {
+      const edition = repo.getEdition(userId, edition_id);
+      if (!edition) return failure(`No edition with id ${edition_id}`);
+      return result({
+        edition: edition.name,
+        total: repo.systemCountUnsent(edition.id),
+        items: repo.systemUnsentSummaries(edition.id, limit ?? 50).map((i) => ({
+          ...i,
+          publishedAt: iso(i.publishedAt),
+        })),
+      });
     },
   );
 

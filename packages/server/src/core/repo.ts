@@ -58,6 +58,15 @@ export interface Run {
   epubPath: string | null;
 }
 
+export interface UnsentSummary {
+  title: string;
+  /** The source instance's name. */
+  source: string;
+  publishedAt: number;
+  author: string | null;
+  url: string | null;
+}
+
 export interface StoredItem {
   pk: number;
   sourceInstanceId: string;
@@ -496,6 +505,38 @@ export class Repo {
       sourceInstanceId: r.source_instance_id,
       item: decodeItem(r.payload),
       fetchedAt: r.fetched_at,
+    }));
+  }
+
+  /**
+   * What the edition's next book would hold, oldest first, without loading
+   * the items' content: title, source name, author, link and date.
+   */
+  systemUnsentSummaries(editionId: string, limit = 50): UnsentSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT i.title, i.published_at, s.name AS source,
+                json_extract(i.payload, '$.author') AS author, json_extract(i.payload, '$.url') AS url
+         FROM item i
+         JOIN edition_source es ON es.source_instance_id = i.source_instance_id AND es.edition_id = ?
+         JOIN source_instance s ON s.id = i.source_instance_id
+         WHERE i.compacted_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM edition_item ei WHERE ei.edition_id = ? AND ei.item_id = i.id)
+         ORDER BY i.published_at, i.id LIMIT ?`,
+      )
+      .all(editionId, editionId, limit) as {
+      title: string;
+      published_at: number;
+      source: string;
+      author: string | null;
+      url: string | null;
+    }[];
+    return rows.map((r) => ({
+      title: r.title,
+      source: r.source,
+      publishedAt: r.published_at,
+      author: r.author,
+      url: r.url,
     }));
   }
 

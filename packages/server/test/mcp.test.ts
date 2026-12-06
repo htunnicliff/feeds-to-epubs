@@ -179,6 +179,7 @@ describe("Claude connector (MCP)", () => {
       "get_run",
       "list_editions",
       "list_runs",
+      "list_waiting_items",
     ]);
 
     const editions = toolJson(
@@ -205,6 +206,63 @@ describe("Claude connector (MCP)", () => {
     // No sources yet, so nothing new: the run is skipped, not sent.
     expect(run).toMatchObject({ id: built.run.id, trigger: "claude", status: "skipped" });
     expect(run.log).toContain("Nothing new");
+  });
+
+  test("list_waiting_items previews the next book, and run links point at the run page", async () => {
+    const t = await setup();
+    const { access_token } = await connect(t);
+    const source = t.repo.createSource(t.owner, {
+      pluginId: "jmap-mailbox",
+      pluginVersion: 1,
+      name: "Newsletters",
+      config: {},
+    });
+    t.repo.setEditionSources(t.owner, t.edition.id, [source.id]);
+    t.repo.systemUpsertItems(source.id, [
+      {
+        id: "2",
+        title: "Second",
+        publishedAt: Date.UTC(2026, 11, 2),
+        html: "<p>b</p>",
+        assets: [],
+        url: "https://example.com/2",
+        author: "Bea",
+      },
+      { id: "1", title: "First", publishedAt: Date.UTC(2026, 11, 1), html: "<p>a</p>", assets: [] },
+    ]);
+    const waiting = toolJson(
+      await rpc(t, access_token, "tools/call", {
+        name: "list_waiting_items",
+        arguments: { edition_id: t.edition.id, limit: 1 },
+      }),
+    );
+    expect(waiting).toEqual({
+      edition: "Morning reading",
+      total: 2,
+      items: [
+        {
+          title: "First",
+          source: "Newsletters",
+          author: null,
+          url: null,
+          publishedAt: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+    });
+    const other = await rpc(t, access_token, "tools/call", {
+      name: "list_waiting_items",
+      arguments: { edition_id: "not-mine" },
+    });
+    expect(other.body.result.isError).toBe(true);
+
+    const built = toolJson(
+      await rpc(t, access_token, "tools/call", {
+        name: "build_edition",
+        arguments: { edition_id: t.edition.id },
+      }),
+    );
+    expect(built.run.url).toBe(`${ORIGIN}/editions/${t.edition.id}/runs/${built.run.id}`);
+    await t.app.pipeline.whenIdle();
   });
 
   test("another user's editions are not found, and banned users lose access", async () => {
