@@ -1,72 +1,220 @@
+/*
+ * Monochrome, hairline design: Geist and Geist Mono (self-hosted through
+ * Fontsource), square corners, crosshair marks where lines meet, and
+ * diagonal hatching for fills.
+ */
+
 :root {
   color-scheme: light dark;
-  --bg: #fbfaf7;
-  --fg: #1d1c1a;
-  --muted: #6b675f;
-  --line: #e2ded5;
-  --accent: #2f5d8a;
-  --accent-fg: #fff;
-  --danger: #a83232;
-  --radius: 8px;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  line-height: 1.5;
+  --bg: #ffffff;
+  --surface: #fafafa;
+  --fg: #0a0a0a;
+  --muted: #6e6e6e;
+  --line: rgb(0 0 0 / 0.1);
+  --line-strong: rgb(0 0 0 / 0.22);
+  --cross: rgb(0 0 0 / 0.45);
+  --hatch: rgb(0 0 0 / 0.07);
+  --dot: rgb(0 0 0 / 0.12);
+  --accent: var(--fg);
+  --accent-fg: var(--bg);
+  --ok: #18794e;
+  --danger: #c4302b;
+  --danger-hatch: rgb(196 48 43 / 0.12);
+  --radius: 0;
+  --frame: 60rem;
+  --sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--sans);
+  font-feature-settings: "ss01";
+  line-height: 1.55;
   -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #171715;
-    --fg: #ecebe7;
-    --muted: #a19d94;
-    --line: #34322e;
-    --accent: #7fb0e0;
-    --accent-fg: #10181f;
-    --danger: #e27c7c;
+    --bg: #050505;
+    --surface: #0c0c0c;
+    --fg: #ededed;
+    --muted: #8f8f8f;
+    --line: rgb(255 255 255 / 0.1);
+    --line-strong: rgb(255 255 255 / 0.22);
+    --cross: rgb(255 255 255 / 0.5);
+    --hatch: rgb(255 255 255 / 0.07);
+    --dot: rgb(255 255 255 / 0.13);
+    --ok: #4cc38a;
+    --danger: #ff6369;
+    --danger-hatch: rgb(255 99 105 / 0.14);
   }
 }
+
+/* ---------- Patterns ---------- */
+
+/*
+ * Crosshair corners: a small "+" at each corner of a box, drawn by one
+ * pseudo-element with eight one-pixel gradient bars.
+ */
+.panel::before,
+fieldset:not(.choice)::before,
+.result::before,
+pre.log::before,
+.downloads::before {
+  --arm: 11px;
+  --half: 5px;
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--half) - 1px);
+  pointer-events: none;
+  background:
+    linear-gradient(var(--cross), var(--cross)) left 0 top var(--half) / var(--arm) 1px,
+    linear-gradient(var(--cross), var(--cross)) left var(--half) top 0 / 1px var(--arm),
+    linear-gradient(var(--cross), var(--cross)) right 0 top var(--half) / var(--arm) 1px,
+    linear-gradient(var(--cross), var(--cross)) right var(--half) top 0 / 1px var(--arm),
+    linear-gradient(var(--cross), var(--cross)) left 0 bottom var(--half) / var(--arm) 1px,
+    linear-gradient(var(--cross), var(--cross)) left var(--half) bottom 0 / 1px var(--arm),
+    linear-gradient(var(--cross), var(--cross)) right 0 bottom var(--half) / var(--arm) 1px,
+    linear-gradient(var(--cross), var(--cross)) right var(--half) bottom 0 / 1px var(--arm);
+  background-repeat: no-repeat;
+}
+
+/* ---------- Page frame ---------- */
 
 * {
   box-sizing: border-box;
 }
 
+html {
+  background: var(--bg);
+}
+
 body {
   margin: 0;
-  background: var(--bg);
   color: var(--fg);
+  /* Hatched gutters either side of the frame. */
+  background: repeating-linear-gradient(-45deg, var(--hatch) 0 1px, transparent 1px 7px);
+  min-height: 100vh;
+  /* The frame's corner marks poke past its edges on narrow screens. */
+  overflow-x: clip;
+}
+
+.frame {
+  position: relative;
+  max-width: var(--frame);
+  min-height: 100vh;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-inline: 1px solid var(--line);
 }
 
 header.site {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem 1rem;
-  padding: 0.75rem 1rem;
+  gap: 0.5rem 1.5rem;
+  padding: 0.9rem 1.5rem;
   border-bottom: 1px solid var(--line);
+}
+
+/* "+" marks where the header line crosses the frame's side lines. */
+header.site::after,
+footer.site::before {
+  --arm: 11px;
+  --half: 5px;
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--half) - 1px);
+  right: calc(-1 * var(--half) - 1px);
+  height: var(--arm);
+  pointer-events: none;
+  background:
+    linear-gradient(var(--cross), var(--cross)) left 0 top var(--half) / var(--arm) 1px,
+    linear-gradient(var(--cross), var(--cross)) left var(--half) top 0 / 1px var(--arm),
+    linear-gradient(var(--cross), var(--cross)) right 0 top var(--half) / var(--arm) 1px,
+    linear-gradient(var(--cross), var(--cross)) right var(--half) top 0 / 1px var(--arm);
+  background-repeat: no-repeat;
+}
+
+header.site::after {
+  bottom: calc(-1 * var(--half) - 1px);
+}
+
+footer.site::before {
+  top: calc(-1 * var(--half) - 1px);
 }
 
 header.site nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1rem;
+  gap: 0.25rem 1.25rem;
   align-items: center;
 }
 
+header.site nav a,
+header.site nav button.link {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+header.site nav a:hover,
+header.site nav button.link:hover {
+  color: var(--fg);
+}
+
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
   white-space: nowrap;
   font-weight: 600;
+  letter-spacing: -0.01em;
   color: inherit;
   text-decoration: none;
 }
 
-a {
-  color: var(--accent);
+.brand .mark {
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 1px solid var(--fg);
+  background: repeating-linear-gradient(-45deg, var(--fg) 0 1px, transparent 1px 4px);
 }
 
 main {
-  max-width: 44rem;
+  position: relative;
+  flex: 1;
+  width: 100%;
+  max-width: 46rem;
   margin: 0 auto;
-  padding: 1.25rem 1rem 3rem;
+  padding: 2.5rem 1.5rem 4rem;
+  isolation: isolate;
+}
+
+/* A dot grid behind the page title that fades out as the page goes on. */
+main::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 -6rem auto;
+  height: 14rem;
+  pointer-events: none;
+  background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+  background-size: 16px 16px;
+  background-position: center 0;
+  mask-image: radial-gradient(ellipse 60% 100% at 50% 0, black, transparent);
+}
+
+footer.site {
+  position: relative;
+  height: 3.5rem;
+  border-top: 1px solid var(--line);
+  background: repeating-linear-gradient(-45deg, var(--hatch) 0 1px, transparent 1px 7px);
 }
 
 .narrow {
@@ -74,15 +222,86 @@ main {
   margin: 0 auto;
 }
 
+/* ---------- Type ---------- */
+
 h1 {
-  font-size: 1.6rem;
-  margin: 0.5rem 0 1rem;
+  font-size: clamp(1.75rem, 4vw, 2.25rem);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  margin: 0.25rem 0 1.5rem;
 }
 
+/* Section headings are small mono labels followed by a hairline. */
 h2 {
-  font-size: 1.15rem;
-  margin: 2rem 0 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 2.75rem 0 1rem;
 }
+
+h2::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--line-strong);
+}
+
+a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+
+a:hover {
+  text-decoration-color: var(--fg);
+}
+
+strong {
+  font-weight: 600;
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--mono);
+}
+
+:focus-visible {
+  outline: 1px solid var(--fg);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.error {
+  color: var(--danger);
+  margin: 0.25rem 0;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+  margin: 0;
+}
+
+/* ---------- Forms ---------- */
 
 form {
   display: grid;
@@ -99,46 +318,191 @@ form.rename-passkey {
   grid-template-columns: 1fr auto auto;
 }
 
+form.stack {
+  gap: 1.25rem;
+}
+
 label {
+  font-size: 0.875rem;
   font-weight: 500;
   margin-top: 0.5rem;
 }
 
-input {
+input,
+select,
+textarea {
   font: inherit;
   /* 16px or more stops iOS from zooming on focus. */
   font-size: max(1rem, 16px);
-  padding: 0.6rem 0.7rem;
-  border: 1px solid var(--line);
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  background: transparent;
+  background: var(--surface);
   color: inherit;
   min-width: 0;
+  min-height: 2.75rem;
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--muted);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 1px solid var(--fg);
+  outline-offset: -1px;
+  border-color: var(--fg);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
 }
 
 input[readonly] {
   color: var(--muted);
+  background: transparent;
+  border-style: dashed;
 }
 
-button {
-  font: inherit;
-  font-weight: 500;
-  padding: 0.6rem 1rem;
-  min-height: 2.75rem;
-  border: 1px solid var(--accent);
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--fg);
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  min-height: 0;
+  padding: 0;
+  translate: 0 0.15em;
+}
+
+textarea {
+  resize: vertical;
+}
+
+.field {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.field > label {
+  margin-top: 0;
+}
+
+fieldset {
+  position: relative;
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--accent-fg);
-  cursor: pointer;
+  padding: 1rem 1.25rem 1.25rem;
+  margin: 0.5rem 0 0;
+  display: grid;
+  gap: 0.75rem;
 }
 
-form > button[type="submit"]:only-of-type {
+/* Floated, the legend sits inside the box, so the border runs along the top
+   where the corner marks are. */
+fieldset legend {
+  float: left;
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0;
+}
+
+fieldset.choice {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+fieldset.choice legend {
+  font-family: var(--sans);
+  font-size: 0.875rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: inherit;
+}
+
+fieldset.choice label,
+label.check {
+  font-size: 1rem;
+  font-weight: 400;
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  margin-top: 0.25rem;
+}
+
+/* A long label wraps beside its checkbox instead of squeezing it. */
+fieldset.choice label > input,
+label.check > input {
+  flex-shrink: 0;
+}
+
+[data-when] {
+  display: grid;
+  gap: 0.5rem;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- Buttons ---------- */
+
+button,
+a.button {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.55rem 1.1rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--fg);
+  border-radius: var(--radius);
+  background: var(--fg);
+  color: var(--bg);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 120ms,
+    color 120ms,
+    border-color 120ms;
+}
+
+button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 85%, var(--bg));
+}
+
+form:not(.inline, .rename-passkey) > button[type="submit"]:only-of-type {
   margin-top: 0.75rem;
 }
 
-button.secondary {
+button.secondary,
+a.button {
   background: transparent;
-  color: var(--accent);
+  color: var(--fg);
+  border-color: var(--line-strong);
+}
+
+button.secondary:hover:not(:disabled),
+a.button:hover {
+  border-color: var(--fg);
+  background: repeating-linear-gradient(-45deg, var(--hatch) 0 1px, transparent 1px 5px);
 }
 
 button.danger {
@@ -147,23 +511,36 @@ button.danger {
   color: var(--danger);
 }
 
+button.danger:hover:not(:disabled) {
+  background: repeating-linear-gradient(-45deg, var(--danger-hatch) 0 1px, transparent 1px 5px);
+}
+
 button.link {
   border: 0;
   background: none;
-  color: var(--accent);
+  color: inherit;
   padding: 0;
   min-height: 0;
+  font-weight: inherit;
   text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 0.2em;
+}
+
+button.link:hover:not(:disabled) {
+  background: none;
 }
 
 button:disabled {
-  opacity: 0.5;
-  cursor: default;
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 [aria-busy="true"] {
   cursor: progress;
 }
+
+/* ---------- Lists and boxes ---------- */
 
 .items {
   list-style: none;
@@ -173,7 +550,7 @@ button:disabled {
 }
 
 .items > li {
-  padding: 0.75rem 0;
+  padding: 1rem 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -181,61 +558,13 @@ button:disabled {
   margin: 0.25rem 0 0;
 }
 
-.profile {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.25rem 1rem;
+.items > li > a:first-child {
+  text-decoration: none;
 }
 
-.profile dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.muted {
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.error {
-  color: var(--danger);
-  margin: 0.25rem 0;
-}
-
-.badge {
-  font-size: 0.75rem;
-  padding: 0.1rem 0.45rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-}
-
-.notice {
-  max-width: 44rem;
-  margin: 1rem auto;
-  padding: 0 1rem;
-  color: var(--danger);
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-@media (max-width: 30rem) {
-  form.rename-passkey {
-    grid-template-columns: 1fr 1fr;
-  }
-  form.rename-passkey input {
-    grid-column: 1 / -1;
-  }
-  form.inline {
-    grid-template-columns: 1fr;
-  }
+.items > li > a:first-child:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--fg);
 }
 
 .items > li.row {
@@ -257,58 +586,108 @@ button:disabled {
   gap: 0.5rem;
 }
 
-fieldset.choice {
-  border: 0;
-  padding: 0;
+.profile,
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1.5rem;
   margin: 0;
-  display: grid;
-  gap: 0.25rem;
 }
 
-fieldset.choice legend {
+.profile dt,
+.facts dt {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding-top: 0.2em;
+}
+
+.profile dd,
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.badge {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 0.68rem;
   font-weight: 500;
-  padding: 0;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1.6;
+  padding: 0 0.4rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--muted);
+  vertical-align: 0.15em;
 }
 
-fieldset.choice label,
-label.check {
-  font-weight: 400;
-  display: flex;
-  gap: 0.5rem;
-  align-items: baseline;
-  margin-top: 0.25rem;
+.status-live {
+  color: var(--ok);
+  border: 1px solid currentColor;
 }
 
-/* A long label wraps beside its checkbox instead of squeezing it. */
-fieldset.choice label > input,
-label.check > input {
-  flex-shrink: 0;
+.status-revoked {
+  color: var(--danger);
+  border-color: var(--danger);
 }
 
-[data-when] {
-  display: grid;
-  gap: 0.5rem;
-}
-
-[hidden] {
-  display: none !important;
-}
-
-select {
-  font: inherit;
-  font-size: max(1rem, 16px);
-  padding: 0.6rem 0.7rem;
+.panel,
+.result,
+.downloads {
+  position: relative;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: transparent;
-  color: inherit;
+  padding: 1.25rem 1.5rem;
+  margin: 0 0 2rem;
+  background: var(--bg);
+}
+
+.panel h2,
+.downloads h2 {
+  margin-top: 0;
+}
+
+.panel .build-now {
+  margin: 1rem 0 0;
+}
+
+/* A hatched strip down the left edge marks a box that needs attention. */
+.panel.attention {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  padding-left: 2.25rem;
+}
+
+.panel.attention::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0.75rem;
+  border-right: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  background: repeating-linear-gradient(-45deg, var(--danger) 0 1px, transparent 1px 5px);
+  opacity: 0.55;
+}
+
+.panel.attention h2 {
+  color: var(--danger);
+}
+
+.panel.attention h2::after {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+}
+
+.panel.attention .items > li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
 }
 
 .result {
-  margin-top: 1rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
+  margin-top: 1.25rem;
+  border-color: var(--line-strong);
+  background: var(--surface);
 }
 
 .result p {
@@ -321,126 +700,78 @@ select {
   gap: 0.5rem;
 }
 
-.status-live {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-
-.status-revoked {
-  color: var(--danger);
-  border-color: var(--danger);
-}
-
-a.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 500;
-  padding: 0.5rem 1rem;
-  min-height: 2.75rem;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-form.stack {
-  gap: 1rem;
-}
-
-.field {
-  display: grid;
-  gap: 0.35rem;
-}
-
-.field > label {
-  margin-top: 0;
-}
-
-fieldset {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 0.75rem 1rem 1rem;
-  margin: 0;
-  display: grid;
-  gap: 0.75rem;
-}
-
-fieldset legend {
-  font-weight: 600;
-  padding: 0 0.25rem;
-}
-
-.hint {
-  color: var(--muted);
-  font-size: 0.9rem;
-  margin: 0;
-}
-
-textarea {
-  font: inherit;
-  font-size: max(1rem, 16px);
-  padding: 0.6rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: transparent;
-  color: inherit;
-  resize: vertical;
-}
-
 .danger-zone {
-  margin-top: 2rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--line);
+  margin-top: 3rem;
+  padding-top: 0.25rem;
+}
+
+.danger-zone h2 {
+  color: var(--danger);
+}
+
+.danger-zone h2::after {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
 }
 
 .build-now {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 1rem;
   margin: 1rem 0;
 }
 
 pre.log {
+  position: relative;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 0.85rem;
-  padding: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.panel {
+  font-size: 0.8rem;
+  line-height: 1.6;
+  padding: 1rem 1.25rem;
+  margin: 1rem 0;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 0.75rem 1rem;
-  margin: 0 0 1.5rem;
+  background: var(--surface);
 }
 
-.panel .build-now {
-  margin: 0.75rem 0 0;
-}
-
-.facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.35rem 1rem;
+.notice {
   margin: 0;
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--line);
+  color: var(--danger);
 }
 
-.facts dt {
-  color: var(--muted);
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-.facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.panel.attention {
-  border-color: var(--danger);
-}
-
-.panel h2 {
-  margin-top: 0;
+@media (max-width: 30rem) {
+  header.site {
+    padding-inline: 1rem;
+  }
+  main {
+    padding: 2rem 1rem 3rem;
+  }
+  .panel,
+  .result,
+  .downloads {
+    padding: 1rem;
+  }
+  .panel.attention {
+    padding-left: 1.75rem;
+  }
+  form.rename-passkey {
+    grid-template-columns: 1fr 1fr;
+  }
+  form.rename-passkey input {
+    grid-column: 1 / -1;
+  }
+  form.inline {
+    grid-template-columns: 1fr;
+  }
 }

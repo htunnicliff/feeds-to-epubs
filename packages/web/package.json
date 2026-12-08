@@ -10,6 +10,8 @@
   "devDependencies": {
     "@better-auth/oauth-provider": "catalog:",
     "@better-auth/passkey": "catalog:",
+    "@fontsource-variable/geist": "catalog:",
+    "@fontsource-variable/geist-mono": "catalog:",
     "better-auth": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

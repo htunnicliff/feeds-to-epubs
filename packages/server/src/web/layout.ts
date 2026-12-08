@@ -38,24 +38,29 @@ export function renderPage(assets: WebAssets, opts: PageOptions): Response {
         ${assets.scripts.map((src) => html`<script type="module" src="${src}"></script>`)}
       </head>
       <body data-page="${opts.page}">
-        <header class="site">
-          <a class="brand" href="/">${APP_NAME}</a>
-          ${
-            opts.user
-              ? html`<nav>
-                  <a href="/editions">Editions</a>
-                  <a href="/sources">Sources</a>
-                  ${opts.user.role === "admin" ? html`<a href="/admin">Admin</a>` : null}
-                  <a href="/account">Account</a>
-                  <button type="button" class="link" data-action="sign-out">Sign out</button>
-                </nav>`
-              : null
-          }
-        </header>
-        <main>${opts.body}</main>
-        <noscript
-          ><p class="notice">Passkeys need JavaScript. Please enable it for this site.</p></noscript
-        >
+        <div class="frame">
+          <header class="site">
+            <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>${APP_NAME}</a>
+            ${
+              opts.user
+                ? html`<nav>
+                    <a href="/editions">Editions</a>
+                    <a href="/sources">Sources</a>
+                    ${opts.user.role === "admin" ? html`<a href="/admin">Admin</a>` : null}
+                    <a href="/account">Account</a>
+                    <button type="button" class="link" data-action="sign-out">Sign out</button>
+                  </nav>`
+                : null
+            }
+          </header>
+          <main>${opts.body}</main>
+          <noscript
+            ><p class="notice">
+              Passkeys need JavaScript. Please enable it for this site.
+            </p></noscript
+          >
+          <footer class="site" aria-hidden="true"></footer>
+        </div>
       </body>
     </html> `;
   const headers: Record<string, string> = {};

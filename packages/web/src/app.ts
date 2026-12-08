@@ -1,5 +1,7 @@
 // Browser client for the server-rendered pages. Each page picks its module
 // from <body data-page>. No inline scripts: the CSP is `script-src 'self'`.
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
 import "./style.css";
 import { authClient } from "./auth-client.ts";
 import { accountPage } from "./pages/account.ts";
