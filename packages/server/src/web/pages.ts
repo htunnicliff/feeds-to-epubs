@@ -6,6 +6,7 @@ import { currentSession, type PagesDeps } from "./context.ts";
 import { registerAdminPages } from "./admin.ts";
 import { connectedApps, connectedAppsSection, registerConnectPages } from "./connect.ts";
 import { registerDownloads } from "./downloads.ts";
+import { registerNextPages } from "./next.ts";
 import { formatTime, registerRunPages, runLine } from "./runs.ts";
 import { describeTrigger, formatLocal, registerEditionPages } from "./editions.ts";
 import { registerSourcePages } from "./sources.ts";
@@ -69,6 +70,7 @@ export function registerPages(router: Router, deps: PagesDeps): void {
   registerSourcePages(router, deps);
   registerEditionPages(router, deps);
   registerDownloads(router, deps);
+  registerNextPages(router, deps);
   registerRunPages(router, deps);
   registerConnectPages(router, deps);
 

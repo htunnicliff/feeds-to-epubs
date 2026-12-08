@@ -1,6 +1,6 @@
 import type { Logger } from "../log.ts";
 import type { Backups } from "./backups.ts";
-import type { Pipeline } from "./pipeline.ts";
+import { LINK_TRIGGER, type Pipeline } from "./pipeline.ts";
 import type { Edition, Repo } from "./repo.ts";
 import { nextOccurrence } from "./schedule.ts";
 import type { Watchers } from "./watchers.ts";
@@ -36,6 +36,8 @@ export interface TickResult {
   scheduled: string[];
   /** Edition ids whose item threshold started a run. */
   threshold: string[];
+  /** Edition ids built because their next-edition link was opened and items have since arrived. */
+  linked: string[];
   /** Source ids pulled because their interval passed. */
   polled: string[];
   /** File name of the backup taken this tick, if one was due. */
@@ -44,7 +46,7 @@ export interface TickResult {
 
 /**
  * Drives everything that happens without a click: scheduled editions,
- * item-threshold editions, source polling and the nightly backup. State lives in the database
+ * item-threshold editions, requested ones (see systemEditionsLinkWanted), source polling and the nightly backup. State lives in the database
  * (`edition.next_run_at`, `source_instance.next_poll_at`), so a restart
  * picks up where it left off. A slot missed during downtime is due at the
  * next tick, and the following slot is computed from "now", so an edition
@@ -130,9 +132,10 @@ export class Scheduler {
 
     const polled = await this.#pollDueSources(now);
     const threshold = this.#checkThresholds(now);
+    const linked = this.#checkLinks();
     this.#compactIfDue(now);
     const backup = await this.#backupIfDue(now);
-    return { scheduled, threshold, polled, ...(backup ? { backup } : {}) };
+    return { scheduled, threshold, linked, polled, ...(backup ? { backup } : {}) };
   }
 
   /** Once a day (and on start), compact items past their retention. */
@@ -191,6 +194,24 @@ export class Scheduler {
       if (!pipeline.startInBackground(e, "threshold")) continue;
       started.push(e.id);
       log.info("threshold build started", { edition: e.id });
+    }
+    return started;
+  }
+
+  /**
+   * Editions whose next-edition link was opened when nothing was waiting:
+   * send their book as soon as something is.
+   */
+  #checkLinks(): string[] {
+    const { repo, pipeline, log } = this.#deps;
+    const started: string[] = [];
+    for (const e of repo.systemEditionsLinkWanted()) {
+      if (this.#halted) break;
+      if (repo.systemCountUnsent(e.id) === 0) continue;
+      if (!pipeline.startInBackground(e, LINK_TRIGGER)) continue;
+      repo.systemSetLinkWanted(e.id, null);
+      started.push(e.id);
+      log.info("requested build started", { edition: e.id });
     }
     return started;
   }

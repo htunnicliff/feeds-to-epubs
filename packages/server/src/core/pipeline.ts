@@ -18,12 +18,22 @@ export interface PipelineDeps {
   secrets: SecretStore;
   log: Logger;
   dataDir: string;
+  /** The app's public URL; next-edition links in books point here. */
+  publicUrl?: URL;
   resolver?: Resolver;
   now?: () => Date;
   /** Longest a run may take before it is aborted. Default 10 minutes. */
   runTimeoutMs?: number;
   /** Longest one source pull may take. Default 2 minutes. */
   pullTimeoutMs?: number;
+}
+
+/** The run trigger for a build started by a next-edition link. */
+export const LINK_TRIGGER = "link";
+
+/** The link that ends a book; `web/next.ts` serves it. */
+export function nextLinkUrl(publicUrl: URL, token: string): string {
+  return new URL(`/next/${token}`, publicUrl).href;
 }
 
 /** Most items one edition run takes; the rest wait for the next run. */
@@ -209,6 +219,10 @@ export class Pipeline {
     try {
       const result = await this.#execute(edition, run, signal, log);
       repo.systemFinishRun(run.id, result);
+      // The next-edition link was opened but there was nothing to send:
+      // remember it, and the scheduler sends a book once something arrives.
+      if (result.status === "skipped" && run.trigger === LINK_TRIGGER)
+        repo.systemSetLinkWanted(edition.id, Date.now());
     } catch (err) {
       const error = errorMessage(err);
       log(`Failed: ${error}`);
@@ -325,6 +339,7 @@ export class Pipeline {
         timeZone,
         withTime,
         sections,
+        nextUrl: this.#nextUrl(edition),
         maxBytes: delivery.maxBytes,
         stripEmoji: delivery.emoji === false,
       });
@@ -361,6 +376,13 @@ export class Pipeline {
     );
     await this.#acknowledge(sources, pending, signal, log);
     return { status: "success", itemCount: pending.length };
+  }
+
+  /** The link that ends each book, when the edition has one. */
+  #nextUrl(edition: Edition): string | undefined {
+    const { publicUrl, repo } = this.#deps;
+    if (!edition.trigger.nextLink || !publicUrl) return undefined;
+    return nextLinkUrl(publicUrl, repo.systemLinkToken(edition.id));
   }
 
   async #transform(

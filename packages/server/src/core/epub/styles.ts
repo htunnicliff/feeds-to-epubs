@@ -31,4 +31,8 @@ hr { border: 0; border-top: 1px solid #000; margin: 1.5em 0; }
 .item { page-break-before: always; break-before: page; }
 .item-title { margin-top: 0; }
 .item-meta { font-size: 0.85em; font-style: italic; margin-bottom: 1.2em; }
+.next-issue { page-break-before: always; break-before: page; text-align: center; margin-top: 30%; }
+.next-issue h1 { text-align: center; }
+.next-link { font-size: 1.3em; margin: 1.5em 0; }
+.next-note { font-size: 0.85em; font-style: italic; }
 `;

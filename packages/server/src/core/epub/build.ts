@@ -30,6 +30,11 @@ export interface BuildEditionOptions {
    * metadata), with this as its position.
    */
   issue?: number;
+  /**
+   * A link that sends the next edition when opened. The book ends with a
+   * page that holds it (on the last volume only, when split).
+   */
+  nextUrl?: string;
   /** Cover image (see cover.ts), on every volume. */
   cover?: { data: Uint8Array; mime: "image/png" | "image/jpeg" };
 }
@@ -243,6 +248,8 @@ interface VolumeInput {
   part?: string;
   /** The edition has one source: no divider page, and a flat contents list. */
   single: boolean;
+  /** End the book with a page linking here (see BuildEditionOptions.nextUrl). */
+  nextUrl?: string;
   sections: { title: string; chapters: PreparedChapter[] }[];
 }
 
@@ -360,6 +367,24 @@ ${sectionPages
     );
     spine.push(`<itemref idref="${s.id}"/>`);
   }
+  if (vol.nextUrl) {
+    files.push({
+      name: "OEBPS/next.xhtml",
+      data: xhtmlPage(
+        "Next edition",
+        lang,
+        `<section epub:type="backmatter" class="next-issue">
+<h1>That's all for this issue</h1>
+<p>Finished reading? Open the link below in the Kindle's web browser and the next edition will be sent.</p>
+<p class="next-link"><a href="${escapeAttr(vol.nextUrl)}">Send me the next edition</a></p>
+<p class="next-note">Nothing is sent until you open it.</p>
+</section>`,
+        "styles.css",
+      ),
+    });
+    manifest.push(`<item id="next" href="next.xhtml" media-type="application/xhtml+xml"/>`);
+    spine.push(`<itemref idref="next"/>`);
+  }
   let imgN = 0;
   for (const [path, img] of images) {
     files.push({ name: `OEBPS/${path}`, data: img.data });
@@ -382,7 +407,7 @@ ${sectionPages
     lang,
     `<nav epub:type="toc" id="toc"><h1>Contents</h1><ol>
 <li><a href="title.xhtml">${escapeXml(vol.title)}</a></li>
-${navList}
+${navList}${vol.nextUrl ? `\n<li><a href="next.xhtml">Next edition</a></li>` : ""}
 </ol></nav>
 <nav epub:type="landmarks" id="landmarks" hidden="hidden"><h1>Landmarks</h1><ol>
 <li><a epub:type="titlepage" href="title.xhtml">Title page</a></li>
@@ -409,6 +434,7 @@ ${navList}
       const inner = s.chapters.map((c) => point(c.item.title, c.file)).join("");
       return `<navPoint id="np${outer}" playOrder="${outer}"><navLabel><text>${escapeXml(label)}</text></navLabel><content src="text/${s.id}.xhtml"/>${inner}</navPoint>`;
     }),
+    ...(vol.nextUrl ? [point("Next edition", "next.xhtml")] : []),
   ].join("\n");
   files.push({
     name: "OEBPS/toc.ncx",
@@ -556,7 +582,7 @@ export function buildEdition(input: BuildEditionOptions): Epub[] {
   while (queue.length > 0) {
     const group = queue.shift()!;
     const bytes = buildVolume(
-      { title: baseTitle, single, sections: groupSections(group, sections) },
+      { title: baseTitle, single, nextUrl: opts.nextUrl, sections: groupSections(group, sections) },
       opts,
       modified,
     );
@@ -589,6 +615,8 @@ export function buildEdition(input: BuildEditionOptions): Epub[] {
           title,
           part: `Part ${i + 1} of ${built.length}`,
           single,
+          // Only the last volume ends with the link: it's sent when you're done.
+          nextUrl: i === built.length - 1 ? opts.nextUrl : undefined,
           sections: groupSections(v.chapters, sections),
         },
         opts,

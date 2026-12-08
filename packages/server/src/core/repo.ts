@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { type Db, transaction } from "../db/db.ts";
 import type { Item } from "../plugins/types.ts";
 import { nextOccurrence } from "./schedule.ts";
@@ -35,6 +35,8 @@ export interface Edition {
   enabled: boolean;
   trigger: Trigger;
   nextRunAt: number | null;
+  /** Set when the next-edition link was opened with nothing new to send. */
+  linkWantedAt: number | null;
   transforms: string[];
   deliveryPluginId: string;
   deliveryConfig: unknown;
@@ -100,6 +102,7 @@ const toEdition = (r: Row): Edition => ({
   enabled: r.enabled === 1,
   trigger: Trigger.parse(JSON.parse(r.trigger as string)),
   nextRunAt: (r.next_run_at as number | null) ?? null,
+  linkWantedAt: (r.link_wanted_at as number | null) ?? null,
   transforms: JSON.parse(r.transforms as string) as string[],
   deliveryPluginId: r.delivery_plugin_id as string,
   deliveryConfig: JSON.parse(r.delivery_config as string),
@@ -464,6 +467,50 @@ export class Repo {
 
   systemSetNextRun(editionId: string, next: number | null): void {
     this.db.prepare("UPDATE edition SET next_run_at = ? WHERE id = ?").run(next, editionId);
+  }
+
+  // ---- next-edition links ---------------------------------------------------
+
+  /** The edition's link token, made on first use. It goes into every book. */
+  systemLinkToken(editionId: string): string {
+    const existing = this.db
+      .prepare("SELECT link_token FROM edition WHERE id = ?")
+      .get(editionId) as { link_token: string | null } | undefined;
+    if (!existing) throw new Error("Edition not found");
+    if (existing.link_token) return existing.link_token;
+    const token = randomBytes(24).toString("base64url");
+    this.db.prepare("UPDATE edition SET link_token = ? WHERE id = ?").run(token, editionId);
+    return token;
+  }
+
+  /** Replace the token: links in books already sent stop working. Null if not the owner's. */
+  rotateLinkToken(ownerId: string, editionId: string): string | null {
+    const token = randomBytes(24).toString("base64url");
+    const changes = this.db
+      .prepare("UPDATE edition SET link_token = ? WHERE owner_id = ? AND id = ?")
+      .run(token, ownerId, editionId).changes;
+    return changes === 1 ? token : null;
+  }
+
+  /** The edition a link token belongs to. Callers must check the token's shape first. */
+  systemEditionByLinkToken(token: string): Edition | null {
+    const r = this.db.prepare("SELECT * FROM edition WHERE link_token = ?").get(token) as
+      | Row
+      | undefined;
+    return r ? toEdition(r) : null;
+  }
+
+  systemSetLinkWanted(editionId: string, at: number | null): void {
+    this.db.prepare("UPDATE edition SET link_wanted_at = ? WHERE id = ?").run(at, editionId);
+  }
+
+  /** Editions whose next-edition link was opened and are waiting for something new. */
+  systemEditionsLinkWanted(): Edition[] {
+    return (
+      this.db
+        .prepare("SELECT * FROM edition WHERE enabled = 1 AND link_wanted_at IS NOT NULL")
+        .all() as Row[]
+    ).map(toEdition);
   }
 
   // ---- items --------------------------------------------------------------

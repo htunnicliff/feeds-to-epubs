@@ -125,6 +125,15 @@ Tools: `list_editions`, `build_edition`, `get_run` and `list_runs`, each limited
 
 How it works: Better Auth's `mcp()` plugin makes the app an OAuth 2.1 authorization server. Claude identifies itself with a Client ID Metadata Document or registers itself dynamically; neither grants anything until you approve it on the consent page. Access tokens are short-lived JWTs bound to `/mcp`. **Account → Connected apps** lists approved apps; **Disconnect** removes the approval and its tokens, and Claude loses access at once.
 
+## Next-edition links
+
+Instead of (or as well as) a schedule, an edition can be paced by your reading. Tick **End each book with a link that sends the next edition** on the edition's page. Every book then ends with a "Send me the next edition" page (on the last volume, if the book is split). Open that link in the Kindle's web browser when you finish and the next book is built and sent; if you leave a few days between books, no intermediate ones pile up. Set the schedule to "Only when I ask" to make the link the only trigger, and send the first book with **Build now**.
+
+- If nothing new has arrived when you open the link, it is remembered, and the next book is sent as soon as something does.
+- The link carries a random per-edition token and needs no sign-in, so treat it like a password: anyone who has it can make that edition send. **Next-edition link → Replace link** on the edition page issues a new one and kills the old links in books already sent. Opening it is rate limited, and a `HEAD` request (link checkers) does nothing.
+- The link uses `PUBLIC_URL`, so that address must be reachable from the Kindle's browser.
+- Runs it starts show the trigger `link`.
+
 ## Backups and restore
 
 The server backs up its database once a day, shortly after 09:00 UTC (or at the first chance after a restart, if that slot was missed). Backups are consistent online copies made with SQLite's backup API, written to `data/backups/app-<UTC time>.db` (on the Pi, `/opt/feeds-to-epubs/data/backups/`). The newest 14 are kept; set `BACKUP_KEEP` to change that. A failed backup is logged as `"database backup failed"` and retried on the next scheduler tick.

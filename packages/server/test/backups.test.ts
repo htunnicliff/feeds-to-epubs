@@ -82,6 +82,7 @@ describe("Backups", () => {
       systemEditionsDue: () => [],
       systemSourcesDueForPoll: () => [],
       systemEditionsWithThreshold: () => [],
+      systemEditionsLinkWanted: () => [],
     };
     const lines: string[] = [];
     const scheduler = new Scheduler({

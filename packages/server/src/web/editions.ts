@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { removeEditionFiles } from "../core/files.ts";
+import { nextLinkUrl } from "../core/pipeline.ts";
 import type { Edition } from "../core/repo.ts";
 import { wallClock } from "../core/schedule.ts";
 import { Trigger } from "../core/trigger.ts";
@@ -37,6 +38,7 @@ interface EditionInput {
   transforms: string[];
   schedule: { kind: string; time?: string; weekday?: number; timeZone?: string };
   threshold: string;
+  nextLink: boolean;
   config: Record<string, unknown>;
 }
 
@@ -61,6 +63,7 @@ function readInput(
       timeZone: form.get("schedule.timeZone") ?? "UTC",
     },
     threshold: (form.get("threshold") ?? "").trim(),
+    nextLink: form.has("nextLink"),
     config: readFields(configFields, form),
   };
 }
@@ -82,6 +85,7 @@ export function parseEditionForm(
   const trigger = Trigger.safeParse({
     schedule,
     threshold: input.threshold === "" ? null : Number(input.threshold),
+    nextLink: input.nextLink,
   });
   const config = plugin.config.safeParse(input.config);
   const secrets = readSecrets(plugin.secrets ?? [], form);
@@ -153,6 +157,7 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
         timeZone: schedule && schedule.kind !== "none" ? schedule.timeZone : "UTC",
       },
       threshold: edition?.trigger.threshold == null ? "" : String(edition.trigger.threshold),
+      nextLink: edition?.trigger.nextLink ?? false,
       config: (edition?.deliveryConfig ?? {}) as Record<string, unknown>,
     };
     const errors = state?.errors ?? {};
@@ -287,6 +292,16 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
               />
               ${err("trigger.threshold")}
             </div>
+            <label class="check"
+              ><input type="checkbox" name="nextLink" ${input.nextLink ? html`checked` : null} />
+              <span
+                >End each book with a link that sends the next edition
+                <span class="muted"
+                  >· open it in the Kindle's browser when you're done, so editions arrive only as
+                  fast as you read them</span
+                ></span
+              ></label
+            >
           </fieldset>
 
           <fieldset>
@@ -335,10 +350,32 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
         <dt>Waiting</dt>
         <dd>
           ${waiting === 0 ? "No new items" : `${waiting} new item${waiting === 1 ? "" : "s"}`}
+          ${edition.linkWantedAt === null ? null : html`<p class="muted">The next-edition link was opened: the next book is sent as soon as something new arrives.</p>`}
         </dd>
       </dl>
-      ${buildNowForm(edition.id, lastRun?.status === "running")}
+      ${buildNowForm(edition.id, lastRun?.status === "running")} ${nextLinkPanel(edition)}
     </section>`;
+  }
+
+  /** The edition's next-edition link, with a button to replace it. Empty when the edition has none. */
+  function nextLinkPanel(edition: Edition): SafeHtml | null {
+    if (!edition.trigger.nextLink) return null;
+    const url = nextLinkUrl(deps.publicUrl, repo.systemLinkToken(edition.id));
+    return html`<details>
+      <summary>Next-edition link</summary>
+      <p class="hint">
+        Every book ends with this link; opening it sends the next edition. Anyone who has it can
+        send this edition to its delivery target, so treat it like a password.
+      </p>
+      <p><code>${url}</code></p>
+      <form
+        method="post"
+        action="/editions/${edition.id}/link/rotate"
+        data-confirm="Books already sent will no longer have a working link. Replace it?"
+      >
+        <button type="submit" class="secondary">Replace link</button>
+      </form>
+    </details>`;
   }
 
   function save(
@@ -476,6 +513,13 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
     return redirect(`/editions/${edition.id}`);
   });
 
+  router.post("/editions/:id/link/rotate", async ({ req, url, params }) => {
+    const session = await requireSession(auth, req, url);
+    if (session instanceof Response) return session;
+    if (!repo.rotateLinkToken(session.user.id, params.id)) return text("Not found", 404);
+    return redirect(`/editions/${params.id}`);
+  });
+
   router.post("/editions/:id/delete", async ({ req, url, params }) => {
     const session = await requireSession(auth, req, url);
     if (session instanceof Response) return session;
@@ -494,6 +538,7 @@ export function describeTrigger(e: Edition): string {
   if (s.kind === "daily") parts.push(`daily at ${s.time} (${s.timeZone})`);
   if (s.kind === "weekly") parts.push(`${WEEKDAYS[s.weekday]}s at ${s.time} (${s.timeZone})`);
   if (e.trigger.threshold) parts.push(`at ${e.trigger.threshold} new items`);
+  if (e.trigger.nextLink) parts.push("when the link at the end of a book is opened");
   const when = parts.length ? parts.join(" or ") : "manual";
   return e.enabled && e.nextRunAt !== null && s.kind !== "none"
     ? `${when} · next ${formatLocal(e.nextRunAt, s.timeZone)}`

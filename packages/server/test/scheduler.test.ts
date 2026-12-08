@@ -95,6 +95,7 @@ async function setup(trigger: Trigger = MANUAL_TRIGGER) {
 const daily = (time: string): Trigger => ({
   schedule: { kind: "daily", time, timeZone: "UTC" },
   threshold: null,
+  nextLink: false,
 });
 
 describe("scheduled editions", () => {
@@ -181,7 +182,7 @@ describe("scheduled editions", () => {
 });
 
 describe("item thresholds", () => {
-  const atThree: Trigger = { schedule: { kind: "none" }, threshold: 3 };
+  const atThree: Trigger = { schedule: { kind: "none" }, threshold: 3, nextLink: false };
 
   it("builds once enough unsent items are waiting", async () => {
     const t = await setup(atThree);
