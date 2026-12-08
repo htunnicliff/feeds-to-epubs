@@ -5,7 +5,7 @@ import { readForm, readJson, readText } from "../src/http/body.ts";
 import { createNodeServer } from "../src/http/node-adapter.ts";
 import { createLogger, silentLogger } from "../src/log.ts";
 import { staticAssets } from "../src/web/assets.ts";
-import { makeTestApp as makeApp, publicUrl } from "./helpers.ts";
+import { makeTestApp as makeApp, publicUrl, SECRET } from "./helpers.ts";
 
 describe("health", () => {
   test("GET /healthz is 200 when the database answers", async () => {
@@ -54,6 +54,7 @@ describe("responses", () => {
       auth,
       log: createLogger({ write: (l) => lines.push(l) }),
       publicUrl,
+      linkSecret: SECRET,
       assets: staticAssets(),
       dataDir,
     });

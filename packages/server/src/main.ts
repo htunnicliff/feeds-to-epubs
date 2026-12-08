@@ -44,6 +44,7 @@ const app = createApp({
   auth,
   log,
   publicUrl: config.publicUrl,
+  linkSecret: config.betterAuthSecret,
   assets,
   registry,
   secrets,

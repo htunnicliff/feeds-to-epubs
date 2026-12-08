@@ -13,6 +13,8 @@ export interface PagesDeps {
   db: Db;
   auth: Auth;
   publicUrl: URL;
+  /** Signs next-edition links (see core/nextlink.ts). */
+  linkSecret: string;
   assets: WebAssets;
   limiter: RateLimiter;
   registry: Registry;

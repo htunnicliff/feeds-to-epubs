@@ -1,3 +1,4 @@
+import { verifyNextLink } from "../core/nextlink.ts";
 import { LINK_TRIGGER } from "../core/pipeline.ts";
 import type { Router } from "../http/router.ts";
 import { type RateLimitRule, tooManyRequests } from "../http/security.ts";
@@ -8,19 +9,17 @@ import { renderPage } from "./layout.ts";
 /** Opening links is cheap to do by accident (a stuck tap, a reload), so allow a few. */
 export const NEXT_LINK_LIMIT: RateLimitRule = { max: 30, windowMs: 10 * 60_000 };
 
-/** Tokens are 24 random bytes in base64url; anything else can't match, so skip the lookup. */
-const TOKEN = /^[A-Za-z0-9_-]{32}$/;
-
 /**
  * The next-edition link: `GET /next/:token`. It has no session (it's opened
  * in the Kindle's own browser), so the token is the credential. Opening it
  * starts the edition's next build and sends the book; the build skips by
  * itself when there's nothing new, and then waits (see Pipeline.execute).
- * Everything it can do is something the owner already allowed: send their
- * own edition to their own delivery target.
+ * The token is signed, not stored (core/nextlink.ts). Everything it can do
+ * is something the owner already allowed: send their own edition to their
+ * own delivery target.
  */
 export function registerNextPages(router: Router, deps: PagesDeps): void {
-  const { assets, repo, pipeline, limiter } = deps;
+  const { assets, repo, pipeline, limiter, linkSecret } = deps;
 
   function message(status: number, title: string, body: SafeHtml): Response {
     const res = renderPage(assets, {
@@ -39,8 +38,10 @@ export function registerNextPages(router: Router, deps: PagesDeps): void {
     if (req.method === "HEAD") return new Response(null, { status: 200 });
     const wait = limiter.hit(`next-link:${info.ip}`, NEXT_LINK_LIMIT);
     if (wait) return tooManyRequests(wait);
-    const edition = TOKEN.test(params.token) ? repo.systemEditionByLinkToken(params.token) : null;
-    if (!edition)
+    const signed = verifyNextLink(linkSecret, params.token);
+    const edition = signed && repo.systemGetEdition(signed.editionId);
+    // A replaced link keeps a valid signature but an old epoch.
+    if (!edition || edition.linkEpoch !== signed.epoch)
       return message(
         404,
         "Link not valid",

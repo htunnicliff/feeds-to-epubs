@@ -130,7 +130,7 @@ How it works: Better Auth's `mcp()` plugin makes the app an OAuth 2.1 authorizat
 Instead of (or as well as) a schedule, an edition can be paced by your reading. Tick **End each book with a link that sends the next edition** on the edition's page. Every book then ends with a "Send me the next edition" page (on the last volume, if the book is split). Open that link in the Kindle's web browser when you finish and the next book is built and sent; if you leave a few days between books, no intermediate ones pile up. Set the schedule to "Only when I ask" to make the link the only trigger, and send the first book with **Build now**.
 
 - If nothing new has arrived when you open the link, it is remembered, and the next book is sent as soon as something does.
-- The link carries a random per-edition token and needs no sign-in, so treat it like a password: anyone who has it can make that edition send. **Next-edition link → Replace link** on the edition page issues a new one and kills the old links in books already sent. Opening it is rate limited, and a `HEAD` request (link checkers) does nothing.
+- The link needs no sign-in. Its token is signed with the server's `BETTER_AUTH_SECRET` rather than stored, so treat the link like a password: anyone who has it can make that edition send. **Next-edition link → Replace link** on the edition page issues a new one and kills the old links in books already sent (rotating `BETTER_AUTH_SECRET` kills them all). Opening it is rate limited, and a `HEAD` request (link checkers) does nothing.
 - The link uses `PUBLIC_URL`, so that address must be reachable from the Kindle's browser.
 - Runs it starts show the trigger `link`.
 

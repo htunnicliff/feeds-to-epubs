@@ -19,6 +19,8 @@ export interface AppDeps {
   auth: Auth;
   log: Logger;
   publicUrl: URL;
+  /** Signs next-edition links; the server's Better Auth secret is fine. */
+  linkSecret: string;
   assets: WebAssets;
   registry: Registry;
   secrets: SecretStore;

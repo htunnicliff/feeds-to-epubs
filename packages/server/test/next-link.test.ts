@@ -7,13 +7,27 @@ import { MANUAL_TRIGGER, type Trigger } from "../src/core/trigger.ts";
 import { createLogger } from "../src/log.ts";
 import { defineDelivery, defineSource, type Epub, type Item } from "../src/plugins/types.ts";
 import { fixtureEditions } from "./fixtures/editions.ts";
-import { get, makeTestApp, ORIGIN, post, signInAs } from "./helpers.ts";
+import { signNextLink, verifyNextLink } from "../src/core/nextlink.ts";
+import { get, makeTestApp, ORIGIN, post, SECRET, signInAs } from "./helpers.ts";
 
 const empty = z.object({});
 const [newsletters, volumes] = fixtureEditions();
 const LINK = "https://feeds.example.com/next/abc";
 
 const text = (epub: Epub, name: string) => readZip(epub.bytes).get(name)?.toString();
+
+describe("signed tokens", () => {
+  it("verify under the same secret and nothing else", () => {
+    const token = signNextLink("a-secret", "ed-1", 3);
+    expect(verifyNextLink("a-secret", token)).toEqual({ editionId: "ed-1", epoch: 3 });
+    expect(verifyNextLink("another-secret", token)).toBeNull();
+  });
+
+  it("are the same every time, so every book of an edition carries one link", () => {
+    expect(signNextLink("s", "ed-1", 0)).toBe(signNextLink("s", "ed-1", 0));
+    expect(signNextLink("s", "ed-1", 0)).not.toBe(signNextLink("s", "ed-1", 1));
+  });
+});
 
 describe("next-edition page in the EPUB", () => {
   it("ends the book with a link, listed in the contents", () => {
@@ -122,7 +136,7 @@ async function firstBook(t: Awaited<ReturnType<typeof setup>>): Promise<string> 
   const run = await t.app.pipeline.runEdition(t.edition, "manual");
   expect(run?.status).toBe("success");
   const page = text(t.state.delivered.at(-1)!, "OEBPS/next.xhtml") ?? "";
-  const token = /\/next\/([\w-]+)"/.exec(page)?.[1];
+  const token = /\/next\/([\w.-]+)"/.exec(page)?.[1];
   if (!token) throw new Error("no link in the book");
   return token;
 }
@@ -186,11 +200,22 @@ describe("opening the link", () => {
     expect(t.state.delivered).toHaveLength(1);
   });
 
-  it("refuses unknown and malformed tokens", async () => {
+  it("refuses forged and malformed tokens", async () => {
     const t = await setup(withLink);
-    await firstBook(t);
+    const token = await firstBook(t);
     t.state.items.push(item(2));
-    for (const token of ["x".repeat(32), "short", "..%2F..", "a".repeat(200)]) {
+    const [id, epoch, sig] = token.split(".") as [string, string, string];
+    const forged = [
+      "x".repeat(32),
+      "short",
+      "..%2F..",
+      "a".repeat(200),
+      `${id}.${epoch}.${"A".repeat(22)}`, // right shape, wrong signature
+      `${id}.${Number(epoch) + 1}.${sig}`, // signature of another epoch
+      `other-edition.${epoch}.${sig}`, // signature of another edition
+      `${id}.${epoch}`,
+    ];
+    for (const token of forged) {
       const res = await t.open(token);
       expect(res.status, token).toBe(404);
     }
@@ -226,8 +251,8 @@ describe("opening the link", () => {
     expect((await t.open(token)).status).toBe(404);
     expect(t.state.delivered).toHaveLength(1);
     // The new link is in the next book.
-    await t.app.pipeline.runEdition(t.edition, "manual");
-    const fresh = /\/next\/([\w-]+)"/.exec(
+    await t.app.pipeline.runEdition(t.repo.systemGetEdition(t.edition.id)!, "manual");
+    const fresh = /\/next\/([\w.-]+)"/.exec(
       text(t.state.delivered[1], "OEBPS/next.xhtml") ?? "",
     )?.[1];
     expect(fresh).toBeDefined();
@@ -267,8 +292,8 @@ describe("edition form", () => {
     const page = await (
       await t.app.fetch(get(`/editions/${t.edition.id}`, { cookie: t.ada.cookie }))
     ).text();
-    const token = t.repo.systemEditionByLinkToken(t.repo.systemLinkToken(t.edition.id))!;
-    expect(page).toContain(`${ORIGIN}/next/${t.repo.systemLinkToken(token.id)}`);
+    const link = signNextLink(SECRET, t.edition.id, 0);
+    expect(page).toContain(`${ORIGIN}/next/${link}`);
     expect(page).toContain("link at the end of a book");
   });
 });

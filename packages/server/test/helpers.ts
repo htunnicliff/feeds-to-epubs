@@ -35,6 +35,7 @@ export async function makeTestApp(opts: { log?: Logger; plugins?: readonly AnyPl
     auth,
     log,
     publicUrl,
+    linkSecret: SECRET,
     assets: staticAssets(["/assets/app-test.js"], ["/assets/app-test.css"]),
     registry,
     secrets,

@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { removeEditionFiles } from "../core/files.ts";
-import { nextLinkUrl } from "../core/pipeline.ts";
+import { nextLinkUrl, signNextLink } from "../core/nextlink.ts";
 import type { Edition } from "../core/repo.ts";
 import { wallClock } from "../core/schedule.ts";
 import { Trigger } from "../core/trigger.ts";
@@ -360,7 +360,10 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
   /** The edition's next-edition link, with a button to replace it. Empty when the edition has none. */
   function nextLinkPanel(edition: Edition): SafeHtml | null {
     if (!edition.trigger.nextLink) return null;
-    const url = nextLinkUrl(deps.publicUrl, repo.systemLinkToken(edition.id));
+    const url = nextLinkUrl(
+      deps.publicUrl,
+      signNextLink(deps.linkSecret, edition.id, edition.linkEpoch),
+    );
     return html`<details>
       <summary>Next-edition link</summary>
       <p class="hint">
@@ -516,7 +519,7 @@ export function registerEditionPages(router: Router, deps: PagesDeps): void {
   router.post("/editions/:id/link/rotate", async ({ req, url, params }) => {
     const session = await requireSession(auth, req, url);
     if (session instanceof Response) return session;
-    if (!repo.rotateLinkToken(session.user.id, params.id)) return text("Not found", 404);
+    if (!repo.rotateLink(session.user.id, params.id)) return text("Not found", 404);
     return redirect(`/editions/${params.id}`);
   });
 

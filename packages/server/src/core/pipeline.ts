@@ -6,6 +6,7 @@ import type { Registry } from "../plugins/registry.ts";
 import type { SecretStore } from "../plugins/secrets.ts";
 import { type Item, PermanentError, RetryableError, type SourcePlugin } from "../plugins/types.ts";
 import { buildEdition, type EditionSection, EpubTooLargeError, longDate } from "./epub/build.ts";
+import { nextLinkUrl, signNextLink } from "./nextlink.ts";
 import { renderCover } from "./epub/cover.ts";
 import { createEditionFiles } from "./files.ts";
 import { stripEmoji } from "./sanitize.ts";
@@ -20,6 +21,8 @@ export interface PipelineDeps {
   dataDir: string;
   /** The app's public URL; next-edition links in books point here. */
   publicUrl?: URL;
+  /** Signs next-edition links (see core/nextlink.ts). Without it, books get no link. */
+  linkSecret?: string;
   resolver?: Resolver;
   now?: () => Date;
   /** Longest a run may take before it is aborted. Default 10 minutes. */
@@ -30,11 +33,6 @@ export interface PipelineDeps {
 
 /** The run trigger for a build started by a next-edition link. */
 export const LINK_TRIGGER = "link";
-
-/** The link that ends a book; `web/next.ts` serves it. */
-export function nextLinkUrl(publicUrl: URL, token: string): string {
-  return new URL(`/next/${token}`, publicUrl).href;
-}
 
 /** Most items one edition run takes; the rest wait for the next run. */
 export const MAX_ITEMS_PER_RUN = 200;
@@ -380,9 +378,9 @@ export class Pipeline {
 
   /** The link that ends each book, when the edition has one. */
   #nextUrl(edition: Edition): string | undefined {
-    const { publicUrl, repo } = this.#deps;
-    if (!edition.trigger.nextLink || !publicUrl) return undefined;
-    return nextLinkUrl(publicUrl, repo.systemLinkToken(edition.id));
+    const { publicUrl, linkSecret } = this.#deps;
+    if (!edition.trigger.nextLink || !publicUrl || !linkSecret) return undefined;
+    return nextLinkUrl(publicUrl, signNextLink(linkSecret, edition.id, edition.linkEpoch));
   }
 
   async #transform(
